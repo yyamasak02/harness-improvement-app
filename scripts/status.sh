@@ -42,6 +42,11 @@ if [ -n "$dirty" ]; then
 else
   echo "作業ツリー: クリーン"
 fi
+# 残っている worktree（メイン以外）。マージ済みでクリーンなものは worktree-gc.sh で片付ける
+wt_count=$(( $(git worktree list --porcelain 2>/dev/null | grep -c '^worktree ') - 1 ))
+if [ "$wt_count" -gt 0 ]; then
+  echo "worktree: ${wt_count} 件（メイン以外。片付け: bash scripts/worktree-gc.sh でドライラン → --apply）"
+fi
 if git rev-parse --abbrev-ref '@{u}' >/dev/null 2>&1; then
   ahead=$(git rev-list --count '@{u}..HEAD' 2>/dev/null || echo 0)
   behind=$(git rev-list --count 'HEAD..@{u}' 2>/dev/null || echo 0)
@@ -137,7 +142,8 @@ for i in items:
 
   section "open な issue（優先度順）"
   command -v python3 >/dev/null 2>&1 || echo "  （python3 が無いため issue 一覧を整形できません）"
-  issues=$(g issue list --state open --limit 100 --json number,title,labels,author | python3 -I -c '
+  issues_json=$(g issue list --state open --limit 100 --json number,title,labels,author)
+  issues=$(printf '%s' "$issues_json" | python3 -I -c '
 import json, os, sys
 try:
     items = json.load(sys.stdin)
@@ -161,14 +167,15 @@ for pr, _, n, t, tags in sorted(rows):
     human=$(echo "$issues" | grep -c 'needs-human' || true)
     echo "  → 人の作業が必要（needs-human）: ${human} 件。エージェントが進められるのは、それ以外の p0/p1 から"
   fi
-  # main 上でクリーンなら、次に着手する issue の候補を示す
+  # main 上でクリーンなら、次に着手する issue を示す。並列に出せる組があれば parallel-work を既定にする（確認を求めずに従う）
   if [ "$branch" = "main" ] && [ -z "$dirty" ] && [ -z "$next" ]; then
-    cand=$(echo "$issues" | grep -v 'needs-human\|blocked' | head -1)
-    if [ -n "$cand" ]; then
-      decide "main がクリーン → 次の issue に着手: $(echo "$cand" | awk -F'\t' '{print $2" "$3}')（related-issues.sh → ブランチ作成 → implement-task）"
-    else
-      decide "着手できる issue が無い → 人の作業待ち（needs-human）の一覧を報告する。リリース準備（release skill）の確認"
-    fi
+    plan=$(printf '%s' "$issues_json" | python3 -I scripts/parallel_plan.py 2>/dev/null || echo NONE)
+    nums=$(echo "$plan" | cut -d' ' -f2- | sed 's/[0-9][0-9]*/#&/g')
+    case "$plan" in
+      PARALLEL*) decide "main がクリーン → parallel-work で $nums を並列に着手する（issue ごとに worktree のサブエージェント。確認を求めずに進める）" ;;
+      SINGLE*) decide "main がクリーン → 次の issue $nums に worktree で着手する（Agent の isolation: worktree か EnterWorktree。メインの作業ツリーは main のまま。related-issues.sh → implement-task）" ;;
+      *) decide "着手できる issue が無い → 人の作業待ち（needs-human）の一覧を報告する。リリース準備（release skill）の確認" ;;
+    esac
   fi
 fi
 

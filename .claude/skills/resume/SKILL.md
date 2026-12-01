@@ -18,7 +18,8 @@ description: セッションの開始・再開時に、どのフェーズから�
 | head への独立レビューが無い | `review-pr` skill（`code-reviewer` に PR 番号だけ渡す） |
 | REQUEST_CHANGES | 最新コメントの blocker/major を全て直す → push → CI 確定後に再レビュー |
 | APPROVE かつ CI 成功 | `bash scripts/merge-pr.sh <N>` |
-| main がクリーンで PR も無い | `implement-task`: 着手できる issue（needs-human 以外の p0/p1）を `related-issues.sh` で確認して着手 |
+| main がクリーンで PR も無い | status.sh の提示に**確認を求めずに**従う。`parallel-work で #A #B` なら `parallel-work`（issue ごとに worktree のサブエージェント）、1 件なら worktree に入って `implement-task`。メインの作業ツリーは main のまま保つ |
+| worktree が多く残っている | `bash scripts/worktree-gc.sh`（ドライラン）→ `--apply`。マージ済みでクリーンなものだけ消える |
 | 着手できる issue が無い | 人の作業待ち。needs-human の一覧をユーザーに報告し、`release` skill でリリース準備を確認 |
 
 4. **進める**。確認のために止まらない（CLAUDE.md の自律実行ルール）。止まってよい条件に当たるときだけ止まる。
