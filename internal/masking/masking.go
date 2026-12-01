@@ -4,12 +4,15 @@ package masking
 import (
 	"fmt"
 	"regexp"
+	"strings"
+	"unicode"
 )
 
 type rule struct {
-	kind string
-	re   *regexp.Regexp
-	repl string
+	kind      string
+	re        *regexp.Regexp
+	repl      string
+	nameGroup int
 }
 
 // Masker はマスキング処理器。
@@ -20,9 +23,27 @@ type Extra struct{ Name, Regex string }
 
 func mask(kind string) string { return "[MASKED:" + kind + "]" }
 
+const (
+	secretName  = `(?:password|passwd|secret|token|(?:secret|private|access|api|auth|encryption|signing|client)[-_]?key)`
+	quotedValue = `"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|"[^\n]*|'[^\n]*`
+	flagPattern = `(?i)(^|\s)(--?((?:[a-z0-9]+[-_])*` + secretName + `)(?:=|\s+))(?:` + quotedValue + `|[^\s-]\S*)`
+	kvPattern   = `(?i)(([A-Za-z0-9_\-]*` + secretName + `)\s*[:=]\s*)(?:` + quotedValue + `|\S+)`
+	jsonPattern = `(?i)("([A-Za-z0-9_\-]*` + secretName + `)"\s*:\s*)"(?:\\.|[^"\\])*"`
+)
+
+var quantityWords = map[string]bool{
+	"max": true, "min": true, "num": true, "count": true, "limit": true,
+	"len": true, "length": true, "size": true, "total": true,
+}
+
 func builtin() []rule {
 	mk := func(kind, re, repl string) rule {
 		return rule{kind: kind, re: regexp.MustCompile(re), repl: repl}
+	}
+	named := func(re, repl string, group int) rule {
+		r := mk("secret", re, repl)
+		r.nameGroup = group
+		return r
 	}
 	return []rule{
 		mk("private-key", `(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(-----END [A-Z ]*PRIVATE KEY-----|\z)`, mask("private-key")),
@@ -32,10 +53,71 @@ func builtin() []rule {
 		mk("slack-token", `xox[baprs]-[A-Za-z0-9\-]{6,}`, mask("slack-token")),
 		mk("bearer", `(?i)\bBearer\s+[A-Za-z0-9._~+/=\-]{6,}`, mask("bearer")),
 		mk("email", `[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}`, mask("email")),
-		// コマンドライン引数の `--token abc` / `--auth-token abc` / `--api-key=abc`（引用符内のエスケープも考慮。値が `-` で始まる次のフラグは対象外）
-		mk("secret", `(?i)(^|\s)(--?(?:[a-z0-9]+[-_])*(?:password|passwd|secret|token|api[-_]?key|access[-_]?token)(?:=|\s+))(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s-]\S*)`, "${1}${2}"+mask("secret")),
-		mk("secret", `(?i)((?:password|secret|token|api_key)\s*[:=]\s*)(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\S+)`, "${1}"+mask("secret")),
+		named(jsonPattern, `${1}"`+mask("secret")+`"`, 2),
+		named(flagPattern, "${1}${2}"+mask("secret"), 3),
+		named(kvPattern, "${1}"+mask("secret"), 2),
 	}
+}
+
+func nameWords(name string) []string {
+	var words []string
+	var cur []rune
+	flush := func() {
+		if len(cur) > 0 {
+			words = append(words, strings.ToLower(string(cur)))
+			cur = cur[:0]
+		}
+	}
+	prevLower := false
+	for _, c := range name {
+		switch {
+		case !unicode.IsLetter(c) && !unicode.IsDigit(c):
+			flush()
+			prevLower = false
+			continue
+		case unicode.IsUpper(c) && prevLower:
+			flush()
+		}
+		cur = append(cur, c)
+		prevLower = unicode.IsLower(c) || unicode.IsDigit(c)
+	}
+	flush()
+	return words
+}
+
+func isQuantityName(name string) bool {
+	for _, w := range nameWords(name) {
+		if quantityWords[w] {
+			return true
+		}
+	}
+	return false
+}
+
+func (r rule) apply(s string) string {
+	if r.nameGroup == 0 {
+		return r.re.ReplaceAllString(s, r.repl)
+	}
+	matches := r.re.FindAllStringSubmatchIndex(s, -1)
+	if matches == nil {
+		return s
+	}
+	var b strings.Builder
+	var buf []byte
+	last := 0
+	for _, m := range matches {
+		b.WriteString(s[last:m[0]])
+		name := s[m[2*r.nameGroup]:m[2*r.nameGroup+1]]
+		if isQuantityName(name) {
+			b.WriteString(s[m[0]:m[1]])
+		} else {
+			buf = r.re.ExpandString(buf[:0], r.repl, s, m)
+			b.Write(buf)
+		}
+		last = m[1]
+	}
+	b.WriteString(s[last:])
+	return b.String()
 }
 
 // New は組み込みパターン＋ユーザー追加パターンの Masker を作る。不正な正規表現はエラー。
@@ -58,7 +140,7 @@ func New(extra []Extra) (*Masker, error) {
 // Mask は秘密情報を [MASKED:<種別>] に置換する。
 func (m *Masker) Mask(s string) string {
 	for _, r := range m.rules {
-		s = r.re.ReplaceAllString(s, r.repl)
+		s = r.apply(s)
 	}
 	return s
 }
