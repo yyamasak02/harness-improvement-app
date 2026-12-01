@@ -291,6 +291,11 @@ for case_ in "電話:$phone" "メール:$mailaddr" "ホームのパス:$hp" "公
 done
 printf 'tel %s privacy-allow: 検出テスト用のダミー\n' "$phone" | bash scripts/check-privacy.sh text >/dev/null 2>&1 && echo "ok: privacy-allow の行は除外" || { echo "NG: privacy-allow が効かない"; fail=1; }
 printf '連絡先は noreply@anthropic.com と 192.0.2.1 と /home/demo/app\n' | bash scripts/check-privacy.sh text >/dev/null 2>&1 && echo "ok: 既知のプレースホルダは誤検出しない" || { echo "NG: プレースホルダを誤検出"; fail=1; }
+botmail="support@$(printf github).com"
+printf 'chore: bump\n\nSigned-off-by: dependabot[bot] <%s>\n' "$botmail" | bash scripts/check-privacy.sh text >/dev/null 2>&1 && echo "ok: dependabot の Signed-off-by 行は誤検出しない" || { echo "NG: dependabot の Signed-off-by 行を誤検出"; fail=1; }
+for signoff in "Signed-off-by: someone <$botmail>" "Signed-off-by: dependabot[bot] <$mailaddr>" "Signed-off-by: dependabot[bot] <$botmail> $mailaddr" "contact $botmail"; do
+  printf '%s\n' "$signoff" | bash scripts/check-privacy.sh text >/dev/null 2>&1 && { echo "NG: dependabot 以外の Signed-off-by・行内の別のメールを見逃す: $signoff"; fail=1; } || echo "ok: dependabot の行に限って許可（$signoff は検出）"
+done
 printf '%s\n' "$phone" > "$pv/body.md"
 GH_POST_DRY_RUN=1 bash scripts/gh-post.sh issue create --title t --body-file "$pv/body.md" >/dev/null 2>&1 && { echo "NG: gh-post が個人情報入りの本文を通した"; fail=1; } || echo "ok: gh-post は個人情報入りの本文の投稿を止める"
 GH_POST_DRY_RUN=1 bash scripts/gh-post.sh issue create --title "$mailaddr" --body ok >/dev/null 2>&1 && { echo "NG: gh-post がタイトルの個人情報を通した"; fail=1; } || echo "ok: gh-post はタイトルの個人情報も止める"
