@@ -3,6 +3,7 @@ description: ブランチ・コミット・PR・マージの手順
 ---
 - ブランチ名: `feat/<task-id>-<slug>` / `chore/…` / `test/…`。
 - 1 機能 = 1 PR。タスク完了ごとに `[x]` を付けてコミット。
+- **実装は worktree で行う（既定）**。メインの作業ツリーは main のまま保つ。独立した issue が 2 件以上なら `parallel-work`（最大 3 本・area とファイルが重ならない組・境界ファイルを触る issue は直列）。`status.sh` が組を示すので、確認を求めずに従う。マージ後の worktree は `scripts/worktree-gc.sh`（既定はドライラン、`--apply` で削除）で片付ける。
 - 手順: 関連 issue を探す（`scripts/related-issues.sh`）→ `git switch -c` → 実装 → `quality-gate` → `scripts/ship.sh`（verify --full・commit・push・PR 作成。**マージしない**）→ 独立レビュー（`review-pr` skill）→ 指摘対応・再レビュー → `scripts/merge-pr.sh`（承認と CI を検査して squash マージ）。
 - `gh pr merge` を直接実行しない（権限で禁止）。レビュー前・承認前にマージしない。
 - コミット末尾に Co-Authored-By 行、PR 本文末尾に Claude Code 生成表記を付ける。
