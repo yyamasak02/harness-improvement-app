@@ -9,10 +9,11 @@ import (
 )
 
 type rule struct {
-	kind      string
-	re        *regexp.Regexp
-	repl      string
-	nameGroup int
+	kind        string
+	re          *regexp.Regexp
+	repl        string
+	nameGroup   int
+	prefixGroup int
 }
 
 // Masker はマスキング処理器。
@@ -26,9 +27,9 @@ func mask(kind string) string { return "[MASKED:" + kind + "]" }
 const (
 	secretName  = `(?:password|passwd|secret|token|(?:secret|private|access|api|auth|encryption|signing|client)[-_]?key)`
 	quotedValue = `"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|"[^\n]*|'[^\n]*`
-	flagPattern = `(?i)(^|\s)(--?((?:[a-z0-9]+[-_])*` + secretName + `)(?:=|\s+))(?:` + quotedValue + `|[^\s-]\S*)`
+	flagPattern = `(?i)(^|\s)(--?((?:[a-z0-9]+[-_]?)*` + secretName + `)(?:=|\s+))(?:` + quotedValue + `|-?[^\s-]\S*)`
 	kvPattern   = `(?i)(([A-Za-z0-9_\-]*` + secretName + `)\s*[:=]\s*)(?:` + quotedValue + `|\S+)`
-	jsonPattern = `(?i)("([A-Za-z0-9_\-]*` + secretName + `)"\s*:\s*)"(?:\\.|[^"\\])*"`
+	jsonPattern = `(?i)("([A-Za-z0-9_\-]*` + secretName + `)"\s*:\s*)(?:"(?:\\.|[^"\\])*"|"[^\n]*|-?\d[\d.eE+\-]*)`
 )
 
 var quantityWords = map[string]bool{
@@ -40,9 +41,10 @@ func builtin() []rule {
 	mk := func(kind, re, repl string) rule {
 		return rule{kind: kind, re: regexp.MustCompile(re), repl: repl}
 	}
-	named := func(re, repl string, group int) rule {
+	named := func(re, repl string, nameGroup, prefixGroup int) rule {
 		r := mk("secret", re, repl)
-		r.nameGroup = group
+		r.nameGroup = nameGroup
+		r.prefixGroup = prefixGroup
 		return r
 	}
 	return []rule{
@@ -53,10 +55,21 @@ func builtin() []rule {
 		mk("slack-token", `xox[baprs]-[A-Za-z0-9\-]{6,}`, mask("slack-token")),
 		mk("bearer", `(?i)\bBearer\s+[A-Za-z0-9._~+/=\-]{6,}`, mask("bearer")),
 		mk("email", `[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}`, mask("email")),
-		named(jsonPattern, `${1}"`+mask("secret")+`"`, 2),
-		named(flagPattern, "${1}${2}"+mask("secret"), 3),
-		named(kvPattern, "${1}"+mask("secret"), 2),
+		named(jsonPattern, `${1}"`+mask("secret")+`"`, 2, 1),
+		named(flagPattern, "${1}${2}"+mask("secret"), 3, 2),
+		named(kvPattern, "${1}"+mask("secret"), 2, 1),
 	}
+}
+
+func startsWord(rs []rune, i int) bool {
+	if i == 0 || !unicode.IsUpper(rs[i]) {
+		return false
+	}
+	prev := rs[i-1]
+	if unicode.IsLower(prev) || unicode.IsDigit(prev) {
+		return true
+	}
+	return unicode.IsUpper(prev) && i+1 < len(rs) && unicode.IsLower(rs[i+1])
 }
 
 func nameWords(name string) []string {
@@ -68,18 +81,16 @@ func nameWords(name string) []string {
 			cur = cur[:0]
 		}
 	}
-	prevLower := false
-	for _, c := range name {
-		switch {
-		case !unicode.IsLetter(c) && !unicode.IsDigit(c):
+	rs := []rune(name)
+	for i, c := range rs {
+		if !unicode.IsLetter(c) && !unicode.IsDigit(c) {
 			flush()
-			prevLower = false
 			continue
-		case unicode.IsUpper(c) && prevLower:
+		}
+		if startsWord(rs, i) {
 			flush()
 		}
 		cur = append(cur, c)
-		prevLower = unicode.IsLower(c) || unicode.IsDigit(c)
 	}
 	flush()
 	return words
@@ -98,25 +109,27 @@ func (r rule) apply(s string) string {
 	if r.nameGroup == 0 {
 		return r.re.ReplaceAllString(s, r.repl)
 	}
-	matches := r.re.FindAllStringSubmatchIndex(s, -1)
-	if matches == nil {
-		return s
-	}
 	var b strings.Builder
 	var buf []byte
-	last := 0
-	for _, m := range matches {
-		b.WriteString(s[last:m[0]])
-		name := s[m[2*r.nameGroup]:m[2*r.nameGroup+1]]
-		if isQuantityName(name) {
-			b.WriteString(s[m[0]:m[1]])
-		} else {
-			buf = r.re.ExpandString(buf[:0], r.repl, s, m)
-			b.Write(buf)
+	pos := 0
+	for pos < len(s) {
+		rest := s[pos:]
+		m := r.re.FindStringSubmatchIndex(rest)
+		if m == nil {
+			break
 		}
-		last = m[1]
+		if isQuantityName(rest[m[2*r.nameGroup]:m[2*r.nameGroup+1]]) {
+			end := m[2*r.prefixGroup+1]
+			b.WriteString(rest[:end])
+			pos += end
+			continue
+		}
+		b.WriteString(rest[:m[0]])
+		buf = r.re.ExpandString(buf[:0], r.repl, rest, m)
+		b.Write(buf)
+		pos += m[1]
 	}
-	b.WriteString(s[last:])
+	b.WriteString(s[pos:])
 	return b.String()
 }
 
