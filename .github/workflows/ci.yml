@@ -106,6 +106,12 @@ jobs:
         run: |
           git fetch origin "$BASE"
           bash scripts/check-changelog.sh "origin/$BASE"
+      - name: 禁止コメントを追加していないこと（PR の追加・変更行。公開 API の doc と指示子のみ可）
+        env:
+          BASE: ${{ github.event.pull_request.base.ref }}
+        run: |
+          git fetch origin "$BASE"
+          bash scripts/check-comments.sh range "origin/$BASE"
       - name: 実装を変えたらテストも変える
         env:
           PR_BODY: ${{ github.event.pull_request.body }}

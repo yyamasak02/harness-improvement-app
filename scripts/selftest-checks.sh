@@ -558,4 +558,116 @@ repo="$tmp/repo"; mkdir -p "$repo/scripts" "$repo/internal/x"; cp scripts/check-
   echo 'package x' > internal/x/a_test.go && git add -A && git commit -qm "test: add"
   bash scripts/check-tests-changed.sh range main >/dev/null 2>&1 && echo "ok: テストを足すと通る" || { echo "NG: テストを足しても失敗"; exit 1; }
 ) || fail=1
+
+cm="$tmp/cm"; mkdir -p "$cm"
+expect_comment() {
+  local name="$1" file="$2"
+  if bash scripts/check-comments.sh files "$file" >/dev/null 2>&1; then echo "NG: $name を検出できていません"; fail=1; else echo "ok: $name"; fi
+}
+expect_no_comment() {
+  local name="$1" file="$2" out
+  out=$(bash scripts/check-comments.sh files "$file" 2>&1) && echo "ok: $name" || { echo "NG: $name を誤検出"; printf '%s\n' "$out" | sed 's/^/  /'; fail=1; }
+}
+printf 'package x\n\n// helper は内部用。\nfunc helper() {}\n' > "$cm/unexported.go"
+expect_comment "Go の非公開関数のコメント" "$cm/unexported.go"
+printf 'package x\n\nfunc F() int {\n\tx := 1 // 末尾\n\treturn x\n}\n' > "$cm/trailing.go"
+expect_comment "Go の行末コメント" "$cm/trailing.go"
+printf 'package x\n\n/* ブロック */\nvar v = 1\n' > "$cm/block.go"
+expect_comment "Go のブロックコメント" "$cm/block.go"
+printf 'package x\n\nfunc f() {\n\t// 内部の説明\n\tDoThing()\n}\n' > "$cm/body_call.go"
+expect_comment "Go の関数本体内のコメント（次の行が大文字始まりの呼び出し）" "$cm/body_call.go"
+printf 'package x\n\nvar v = struct{ A int }{\n\t// note\n\tA: 1,\n}\n' > "$cm/literal.go"
+expect_comment "Go の複合リテラルのフィールド直前のコメント" "$cm/literal.go"
+printf 'package x\n\ntype (\n\t// T はグループ内の公開型。\n\tT struct {\n\t\t// In は入れ子の構造体のフィールド。\n\t\tIn struct {\n\t\t\t// Deep は公開フィールド。\n\t\t\tDeep int\n\t\t}\n\t}\n)\n\nconst (\n\t// A は公開定数。\n\tA = 1\n)\n\n// I は公開インターフェース。\ntype I interface {\n\t// M は公開メソッド。\n\tM() int\n}\n' > "$cm/groups.go"
+expect_no_comment "Go の type/const グループ・入れ子の struct・interface 内の doc" "$cm/groups.go"
+printf 'package x\n\n// F は公開関数。\nfunc F() {}\n\n// G は\n// 公開関数。\nfunc G() {}\n' > "$cm/doc_multi.go"
+expect_no_comment "Go の公開関数の doc（複数行）" "$cm/doc_multi.go"
+cat > "$cm/allowed.go" <<'GO'
+//go:build !windows
+
+// Package x は例。
+package x
+
+import _ "embed"
+
+//go:embed a.txt
+var data []byte
+
+// T は公開型。
+type T struct {
+	// Name は公開フィールド。
+	Name string
+}
+
+// M は公開メソッド。
+func (t *T) M() string { return "a // b /* c */" + `raw // d` + string('/') }
+
+// Max は公開定数。
+const Max = 3
+
+var u = "https://example.invalid/x" //nolint:unused
+var p = "x" // privacy-allow: 検査のダミー
+GO
+expect_no_comment "Go の許可対象（公開識別子の doc・指示子・文字列中の //）" "$cm/allowed.go"
+printf 'const a = 1 // 末尾\n' > "$cm/line.ts"
+expect_comment "TS の行コメント" "$cm/line.ts"
+printf 'export const J = (a: number, b: number) => <div>{a}/{b} // x</div>\n' > "$cm/jsx_div.tsx"
+expect_comment "TSX の } の直後の / を正規表現と誤認しない" "$cm/jsx_div.tsx"
+printf '/** doc も禁止 */\nexport const b = 2\n' > "$cm/doc.ts"
+expect_comment "TS の JSDoc" "$cm/doc.ts"
+cat > "$cm/allowed.tsx" <<'TS'
+/// <reference types="vite/client" />
+const url = "https://example.invalid/a"
+const re = /a\/\/b/g
+const re2 = /[/*]/
+const t = `x // ${url.replace(/\/\//, "")} /* y */ ${`n // ${1}`}`
+const d = 4 / 2 / 1
+// eslint-disable-next-line no-console
+console.log(url, re, re2, t, d)
+// @ts-expect-error 型の意図的な不一致
+const n: number = "s"
+export const C = () => <div className="a">t</div>
+TS
+expect_no_comment "TS の許可対象（指示子・文字列・正規表現・テンプレート・JSX）" "$cm/allowed.tsx"
+printf '#!/usr/bin/env bash\necho a # 末尾\n' > "$cm/trailing.sh"
+expect_comment "sh の行末コメント" "$cm/trailing.sh"
+printf '#!/usr/bin/env bash\n# 説明\necho a\n' > "$cm/line.sh"
+expect_comment "sh の行コメント" "$cm/line.sh"
+cat > "$cm/allowed.sh" <<'SH'
+#!/usr/bin/env bash
+echo "$#" "${#a}" '#' "a # b" x#y
+cat <<'EOF'
+# ヒアドキュメントの中身はコメントではない
+EOF
+# shellcheck disable=SC2034
+v=1
+SH
+expect_no_comment "sh の許可対象（シバン・\$#・引用符・ヒアドキュメント・shellcheck）" "$cm/allowed.sh"
+printf 'x = 1  # 末尾\n' > "$cm/line.py"
+expect_comment "py のコメント" "$cm/line.py"
+cat > "$cm/allowed.py" <<'PY'
+#!/usr/bin/env python3
+import os  # noqa: F401
+s = "#" + '#' + """
+# 三重引用符の中
+"""
+PY
+expect_no_comment "py の許可対象（シバン・noqa・文字列）" "$cm/allowed.py"
+cr="$tmp/cr"; mkdir -p "$cr"; csh="$PWD/scripts/check-comments.sh"
+(
+  cd "$cr" && git init -q -b main && git config user.email t@example.com && git config user.name t
+  printf 'package x\n\n// old は既存のコメント。\nfunc old() {}\n' > a.go && git add -A && git commit -qm "chore: base"
+  printf 'package x\n\n// old は既存のコメント。\nfunc old() {}\n\nfunc added() {}\n' > a.go && git add a.go
+  bash "$csh" staged >/dev/null 2>&1 && echo "ok: staged は既存のコメントでは落ちない" || { echo "NG: 既存のコメントで落ちた"; exit 1; }
+  printf 'package x\n\n// old は既存のコメント。\nfunc old() {}\n\n// added は新しいコメント。\nfunc added() {}\n' > a.go && git add a.go
+  if bash "$csh" staged >/dev/null 2>&1; then echo "NG: 追加したコメントを staged で検出できていません"; exit 1; else echo "ok: 追加したコメントを staged で検出"; fi
+  git commit -qm "feat: add"
+  if bash "$csh" range HEAD~1 >/dev/null 2>&1; then echo "NG: range で追加したコメントを検出できていません"; exit 1; else echo "ok: range で追加したコメントを検出"; fi
+  printf 'echo a\n' > 'sp ace.sh' && git add 'sp ace.sh'
+  bash "$csh" staged >/dev/null 2>&1 && echo "ok: 空白を含むパスを staged で検査できる" || { echo "NG: 空白を含むパスで失敗"; exit 1; }
+  printf 'echo a # 末尾\n' > 'sp ace.sh' && git add 'sp ace.sh'
+  if bash "$csh" staged >/dev/null 2>&1; then echo "NG: 空白を含むパスの追加コメントを検出できていません"; exit 1; else echo "ok: 空白を含むパスの追加コメントを検出"; fi
+  git rm -q --cached 'sp ace.sh' && rm -f 'sp ace.sh'
+  out=$(bash "$csh" --all 2>&1); { [ $? = 1 ] && echo "$out" | grep -q '合計 2 行'; } && echo "ok: --all は残数を表示する" || { echo "NG: --all の残数表示が違う: $out"; exit 1; }
+) || fail=1
 exit $fail
