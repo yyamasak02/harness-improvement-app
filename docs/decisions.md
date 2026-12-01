@@ -53,3 +53,4 @@
   - `scripts/worktree-gc.sh` のマージ判定は、基準の祖先か、ブランチ全体の差分と同じ patch-id のコミットが基準にある（squash マージ）かで行う。判定できないものは残す（誤って残すのは許容、誤って消すのは不可）。起動直後でまだ変更の無いサブエージェントの worktree を消さないよう、24 時間以内に checkout・コミットされたものは残す。
   - メインの作業ツリーでの編集を機械的に拒否するフック（段階 2）は境界ファイルの変更なので、承認フロー経由の別 PR にする。
   - レビュー指摘（#247）への対応: 作業中の issue（open な PR の head ブランチ・本文の Closes/Refs、worktree のブランチ名の番号）を候補から外す。外部の投稿者の issue は並列に出さない（直列）。squash の判定は plumbing（diff-tree）で取り、利用者の diff 設定に影響されないようにし、差分の取得に失敗したら「未マージ」に倒す（以前は外部 diff 等で差分が空になると「固有の変更なし＝マージ済み」と誤判定しえた）。ignore 対象のファイルは remove で消えるため、ドライランで件数と先頭 3 件を示す。
+  - 再レビュー（#247）への対応: `merge-pr.sh` は worktree から実行するとマージ後の `git switch main` で失敗するため、skill に「メインの作業ツリーで実行する（EnterWorktree の後は ExitWorktree で戻る）」と明記（スクリプトの修正は境界ファイルなので別 issue）。worktree-gc は作り直せる既知のパス以外の ignore 対象がある worktree を既定で残し、detached は祖先か差分が空のときだけマージ済みとする。CHANGELOG・tasks.md は並列の重なりの判定から外し、競合は後続の PR が `git merge origin/main` で解消する。

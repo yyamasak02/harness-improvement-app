@@ -251,11 +251,24 @@ for bad in "--bogus" "--min-age-hours x"; do
 done
 grep -vE '^[[:space:]]*#' scripts/worktree-gc.sh | grep -qE -- '--force|rm -rf' && { echo "NG: worktree-gc.sh が --force / rm -rf を使っている"; fail=1; } || echo "ok: worktree-gc.sh は --force / rm -rf を使わない"
 git -C "$wg" worktree unlock "$tmp/wt-lock" 2>/dev/null || true
-# ignore 対象のファイルは git worktree remove で消えるので、ドライランで知らせる
-(cd "$wg" && printf 'local.env\n' > .gitignore && git add .gitignore && git commit -qm "chore: ignore" \
-  && git worktree add -q "$tmp/wt-ign" -b ign && echo x > "$tmp/wt-ign/local.env")
+# ignore 対象のファイルは git worktree remove で消える。作り直せる既知のパス（node_modules・ビルド成果物等）だけなら削除対象にして件数を示し、
+# それ以外（.env・メモ等）があれば既定で残す（--allow-ignored で削除対象にできる）
+(cd "$wg" && printf 'local.env\nnode_modules/\nfrontend/dist/*\n__pycache__/\n' > .gitignore && git add .gitignore && git commit -qm "chore: ignore" \
+  && git worktree add -q "$tmp/wt-ign" -b ign && git worktree add -q "$tmp/wt-regen" -b regen)
+echo x > "$tmp/wt-ign/local.env"; mkdir -p "$tmp/wt-ign/node_modules/p"; echo x > "$tmp/wt-ign/node_modules/p/i.js"
+mkdir -p "$tmp/wt-regen/node_modules/p" "$tmp/wt-regen/frontend/dist" "$tmp/wt-regen/scripts/__pycache__"
+echo x > "$tmp/wt-regen/node_modules/p/i.js"; echo x > "$tmp/wt-regen/frontend/dist/index.html"; echo x > "$tmp/wt-regen/scripts/__pycache__/a.pyc"
 wgout=$(cd "$wg" && bash scripts/worktree-gc.sh --min-age-hours 0 2>&1)
-case "$wgout" in *"削除対象: $tmp/wt-ign "*"ignore 対象"*"local.env"*) echo "ok: ignore 対象のファイルが消えることをドライランで示す" ;; *) echo "NG: ignore 対象のファイルを示さない"; echo "$wgout"; fail=1 ;; esac
+case "$wgout" in *"残す: $tmp/wt-ign "*"作り直せない ignore 対象"*"local.env"*) echo "ok: 作り直せない ignore 対象のファイルがある worktree は既定で残す" ;; *) echo "NG: 作り直せない ignore 対象のファイルがあるのに残さない"; echo "$wgout"; fail=1 ;; esac
+case "$wgout" in *"削除対象: $tmp/wt-regen "*"ignore 対象"*"node_modules"*) echo "ok: 作り直せる ignore 対象だけなら削除対象にして件数を示す" ;; *) echo "NG: 作り直せる ignore 対象だけの worktree の扱いが不正"; echo "$wgout"; fail=1 ;; esac
+wgout=$(cd "$wg" && bash scripts/worktree-gc.sh --min-age-hours 0 --allow-ignored 2>&1)
+case "$wgout" in *"削除対象: $tmp/wt-ign "*"local.env"*) echo "ok: --allow-ignored なら作り直せない ignore 対象があっても削除対象（件数を示す）" ;; *) echo "NG: --allow-ignored が効かない"; echo "$wgout"; fail=1 ;; esac
+# detached HEAD は、消すとコミットに到達できなくなるので、祖先か差分が空のときだけマージ済みとする（squash・revert 後の一致は残す）
+(cd "$wg" && git worktree add -q --detach "$tmp/wt-detrev")
+(cd "$tmp/wt-detrev" && echo r > r.txt && git add -A && git commit -qm "feat: r")
+(cd "$wg" && git cherry-pick -x "$(git -C "$tmp/wt-detrev" rev-parse HEAD)" >/dev/null && git revert --no-edit HEAD >/dev/null) || { echo "NG: detached の検証用の履歴を作れない"; fail=1; }
+wgout=$(cd "$wg" && bash scripts/worktree-gc.sh --min-age-hours 0 2>&1)
+case "$wgout" in *"残す: $tmp/wt-detrev "*) echo "ok: detached で、同じ変更が基準の履歴にあっても（revert 済み）残す" ;; *) echo "NG: detached の revert 済みの変更が削除対象になる"; echo "$wgout"; fail=1 ;; esac
 # squash の判定: 基準側の履歴が長くても（パイプの途中終了で失敗扱いにならない）、利用者の diff 設定があっても判定できる
 wg2="$tmp/wg2"; mkdir -p "$wg2/scripts"; cp scripts/worktree-gc.sh "$wg2/scripts/"
 (cd "$wg2" && git init -q -b main && git config user.email t@example.com && git config user.name t \

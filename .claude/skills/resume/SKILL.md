@@ -17,7 +17,7 @@ description: セッションの開始・再開時に、どのフェーズから�
 | PR の CI が実行中 | 完了を待つ（Monitor で run-id を指定して待つ。`--limit 1` で最新を拾うと古い実行を拾うことがあるので ID を固定する）。**待つだけにしない**: 独立した issue があれば `parallel-work` で並行して進める |
 | head への独立レビューが無い | `review-pr` skill（`code-reviewer` に PR 番号だけ渡す） |
 | REQUEST_CHANGES | 最新コメントの blocker/major を全て直す → push → CI 確定後に再レビュー |
-| APPROVE かつ CI 成功 | `bash scripts/merge-pr.sh <N>` |
+| APPROVE かつ CI 成功 | `bash scripts/merge-pr.sh <N>` を**メインの作業ツリーで**実行する（`EnterWorktree` で入っているなら `ExitWorktree` で戻ってから。worktree からだとマージ後の `git switch main` で失敗する） |
 | main がクリーン | status.sh の提示に**確認を求めずに**従う（作業中の issue＝open な PR・worktree のブランチの番号は候補から除かれている。open な PR があれば、その処理を先に示す）。`parallel-work で #A #B` なら `parallel-work`（issue ごとに worktree のサブエージェント）、1 件なら worktree に入って `implement-task`。メインの作業ツリーは main のまま保つ |
 | worktree が多く残っている | `bash scripts/worktree-gc.sh`（ドライラン）→ `--apply`。マージ済みでクリーンなものだけ消える |
 | 着手できる issue が無い | 人の作業待ち。needs-human の一覧をユーザーに報告し、`release` skill でリリース準備を確認 |

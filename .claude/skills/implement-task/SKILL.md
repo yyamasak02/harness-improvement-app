@@ -10,5 +10,5 @@ description: docs/tasks.md の次の未完了タスク（または機能グル�
 5. `quality-gate` skill（テストの過不足・リファクタリング・ドキュメント同期）→ `verify` skill（`bash scripts/verify.sh --full`）を実行して全て通す。
 6. `docs/tasks.md` を `[x]` に更新。迷った判断は `docs/decisions.md` に 1 行。
 7. `git add` → `git commit`（日本語、Co-Authored-By 付き）。
-8. `review-pr` skill: `scripts/ship.sh` で PR 作成 → 独立レビュー → 指摘対応・再レビュー → `scripts/merge-pr.sh`。
+8. `review-pr` skill: `scripts/ship.sh` で PR 作成 → 独立レビュー → 指摘対応・再レビュー → `scripts/merge-pr.sh`。**`merge-pr.sh` はメインの作業ツリーで実行する**（`EnterWorktree` で入ったときは `ExitWorktree` で戻ってから。worktree から実行すると、マージ後の `git switch main` が「main は別の作業ツリーで使用中」で失敗し、マージ済みなのに失敗を返す）。
 9. 次のタスクへ。止まらない。CLAUDE.md の「やってはいけないこと」を毎回確認する。
