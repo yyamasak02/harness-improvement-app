@@ -18,6 +18,7 @@ PLACEHOLDER_NAMES = {"demo", "user", "username", "you", "runner", "example", "te
                      "name", "me", "foo", "x", "u", "yourname", "your-name", "someone", "dev", "admin", "root", "work"}
 EMAIL_OK = re.compile(r"(@users\.noreply\.github\.com|^noreply@(anthropic|github)\.com|@example\.(com|org|net)|@test|^git@github\.com|@localhost)$", re.I)
 DOC_IPS = ("192.0.2.", "198.51.100.", "203.0.113.", "127.", "0.")
+BOT_SIGNOFF = re.compile(r"^\s*Signed-off-by: dependabot\[bot\] <support@github\.com>\s*$")
 
 
 def personal_values():
@@ -78,7 +79,7 @@ def _home_name(m):
 
 def scan_line(line, personal):
     out = []
-    if "privacy-allow:" in line:
+    if "privacy-allow:" in line or BOT_SIGNOFF.match(line):
         return out
     for kind, rx, ok in RULES:
         for m in rx.finditer(line):
