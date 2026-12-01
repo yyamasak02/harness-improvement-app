@@ -11,6 +11,8 @@
 #   - 未コミットの変更・未追跡のファイルが無い
 #   - ブランチ（detached なら HEAD）が基準にマージ済み: 基準の祖先、または squash マージで同じ変更が基準に入っている
 # --force と rm -rf は使わない。git worktree remove が拒否したものは残す。ブランチは消さない（必要なら人が git branch -d）。
+# 注意: git worktree remove は .gitignore 対象のファイル（.env・メモ・node_modules 等）を確認なしで消す。
+#       削除対象の行に「ignore 対象のファイルも消える」と件数・先頭 3 件を示すので、ドライランで確認してから --apply する。
 set -uo pipefail
 
 apply=0; base=""; min_age=24
@@ -19,7 +21,7 @@ while [ $# -gt 0 ]; do
     --apply) apply=1 ;;
     --base) shift; base="${1:-}" ;;
     --min-age-hours) shift; min_age="${1:-}"; case "$min_age" in ""|*[!0-9]*) echo "--min-age-hours は 0 以上の整数" >&2; exit 2 ;; esac ;;
-    -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
     *) echo "不明な引数: $1（--apply / --base <ref> / --min-age-hours N）" >&2; exit 2 ;;
   esac
   shift
@@ -34,13 +36,28 @@ git rev-parse --verify -q "$base^{commit}" >/dev/null || { echo "基準 $base �
 self=$(cd "$(git rev-parse --show-toplevel)" && pwd -P)
 
 # 基準にマージ済みか（祖先、または squash マージ: ブランチ全体の差分と同じ patch-id のコミットが基準にある）
+# 差分は plumbing（diff-tree）で取る: 利用者の diff 設定（diff.external・color.ui・diff.noprefix 等）の影響を受けない。
+# 照合は一度変数に入れてから行う（grep -q の途中終了で上流が SIGPIPE になり、pipefail で失敗扱いになるのを避ける）。
+# どこかで失敗したら「未マージ」（残す）に倒す。
 is_merged() {
-  local tip="$1" mb pid
+  local tip="$1" mb pid ids
   git merge-base --is-ancestor "$tip" "$base" && return 0
   mb=$(git merge-base "$base" "$tip") || return 1
-  pid=$(git diff "$mb" "$tip" | git patch-id --stable | awk '{print $1}')
-  [ -z "$pid" ] && return 0   # 基準に対して固有の変更が無い
-  git log -p --no-merges "$mb..$base" | git patch-id --stable | awk '{print $1}' | grep -qx "$pid"
+  git diff-tree --quiet "$mb" "$tip" && return 0   # 基準に対して固有の変更が無い
+  pid=$(git diff-tree -p "$mb" "$tip" | git patch-id --stable) || return 1
+  pid="${pid%% *}"
+  [ -n "$pid" ] || return 1
+  ids=$(git rev-list --no-merges "$mb..$base" | git diff-tree -p --stdin | git patch-id --stable) || return 1
+  case "$ids" in "$pid "*|*$'\n'"$pid "*) return 0 ;; *) return 1 ;; esac
+}
+
+# ignore 対象のファイル（git worktree remove は確認なしで消す）を「N 件: a, b, c」の形で返す。無ければ空
+ignored_note() {
+  local list n
+  list=$(GIT_OPTIONAL_LOCKS=0 git -C "$1" status --porcelain --ignored 2>/dev/null | sed -n 's/^!! //p')
+  [ -n "$list" ] || return 0
+  n=$(printf '%s\n' "$list" | wc -l | tr -d ' ')
+  printf '（ignore 対象のファイルも消える: %s 件: %s）' "$n" "$(printf '%s\n' "$list" | head -3 | paste -sd, - | sed 's/,/, /g')"
 }
 
 # 最後の checkout・コミット（HEAD と reflog の更新時刻）が min_age 時間以内か。status は index を書き換えうるので見ない
@@ -57,7 +74,7 @@ show() { case "$1" in "$main_root"/*) echo "${1#"$main_root"/}" ;; *) echo "$1" 
 
 total=0; removable=0; removed=0; failed=0
 judge() {
-  local path="$1" head="$2" ref="$3" locked="$4" prunable="$5" label reason=""
+  local path="$1" head="$2" ref="$3" locked="$4" prunable="$5" label note reason=""
   [ -n "$path" ] || return 0
   if [ -z "$main_root" ]; then main_root="$path"; return 0; fi   # 先頭はメインの作業ツリー
   total=$((total + 1))
@@ -74,11 +91,12 @@ judge() {
     return 0
   fi
   removable=$((removable + 1))
+  note=$(ignored_note "$path")
   if [ $apply -eq 1 ]; then
-    if git worktree remove "$path"; then echo "削除: $(show "$path") ($label)"; removed=$((removed + 1))
+    if git worktree remove "$path"; then echo "削除: $(show "$path") ($label)$note"; removed=$((removed + 1))
     else echo "削除できず残した: $(show "$path") ($label)"; failed=$((failed + 1)); fi
   else
-    echo "削除対象: $(show "$path") ($label)"
+    echo "削除対象: $(show "$path") ($label)$note"
   fi
 }
 

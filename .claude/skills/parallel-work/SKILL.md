@@ -28,5 +28,6 @@ description: 独立した複数の issue を、git worktree とサブエージ�
 - 全 PR のマージ後に `docs/handoff.md` を更新する（`.claude/rules/session.md`）。
 
 ## 5. 片付け
-- マージ後の worktree は残る。`bash scripts/worktree-gc.sh`（ドライラン）で削除対象を確認し、`--apply` で消す。消すのはマージ済み（squash を含む）・未コミットの変更が無い・ロックされていない・24 時間以内に使われていないものだけ（`--force` と `rm -rf` は使わない。ブランチは消さない）。
+- マージ後の worktree は残る。`bash scripts/worktree-gc.sh`（ドライラン）で削除対象を確認し、`--apply` で消す。消すのはマージ済み（squash を含む）・未コミットの変更が無い・ロックされていない・24 時間以内に使われていないものだけ（`--force` と `rm -rf` は使わない。ブランチは消さない）。**.gitignore 対象のファイル（`.env`・メモ・ビルド成果物）は確認なしで消える**ので、ドライランの「ignore 対象のファイルも消える」の表示を見てから `--apply` する。
+- `status.sh` は作業中の issue（open な PR の head ブランチ・本文の `Closes/Refs #N`、worktree のブランチ名の番号）を候補から外す。ブランチ名は `feat/<issue 番号>-<slug>` にする（番号が無いと作業中と判定できない）。
 - 並列作業に特化したプラグインは入れない（公式マーケットプレイスに該当なし。Claude Code 組み込みの worktree 機能を使う。`docs/decisions.md`）。

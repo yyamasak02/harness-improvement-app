@@ -127,7 +127,8 @@ if [ $gh_ok -eq 1 ]; then
   section "open な PR"
   # 外部の投稿者のタイトルはモデルの文脈に流さない（プロンプトインジェクション対策）。信頼するのはリポジトリ所有者・bot・claude のみ
   TRUSTED="$owner,app/dependabot,dependabot[bot],app/github-actions,github-actions[bot],app/claude,claude[bot]"; export TRUSTED
-  prs=$(g pr list --state open --json number,title,headRefName,author | python3 -I -c '
+  prs_json=$(g pr list --state open --json number,title,headRefName,author,body)
+  prs=$(printf '%s' "$prs_json" | python3 -I -c '
 import json, os, sys
 try:
     items = json.load(sys.stdin)
@@ -169,12 +170,34 @@ for pr, _, n, t, tags in sorted(rows):
   fi
   # main 上でクリーンなら、次に着手する issue を示す。並列に出せる組があれば parallel-work を既定にする（確認を求めずに従う）
   if [ "$branch" = "main" ] && [ -z "$dirty" ] && [ -z "$next" ]; then
-    plan=$(printf '%s' "$issues_json" | python3 -I scripts/parallel_plan.py 2>/dev/null || echo NONE)
+    # 作業中の issue（open な PR の head ブランチ・本文の Closes/Refs、worktree のブランチの番号）は候補から外す（二重着手の防止）
+    wt_branches=$(git worktree list --porcelain 2>/dev/null | sed -n 's|^branch refs/heads/||p')
+    busy=$(printf '%s' "$prs_json" | WT_BRANCHES="$wt_branches" python3 -I -c '
+import json, os, re, sys
+try:
+    prs = json.load(sys.stdin)
+except ValueError:
+    prs = []
+branch_rx = re.compile(r"(?:^|/)(\d+)-")
+ref_rx = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|refs?)\s+#(\d+)", re.I)
+nums = set()
+for b in [p.get("headRefName") or "" for p in prs] + os.environ.get("WT_BRANCHES", "").split("\n"):
+    nums.update(branch_rx.findall(b))
+for p in prs:
+    nums.update(ref_rx.findall(p.get("body") or ""))
+print(",".join(sorted(nums, key=int)))
+' 2>/dev/null)
+    open_prs=$(printf '%s' "$prs_json" | python3 -I -c 'import json,sys
+try: print(len(json.load(sys.stdin)))
+except ValueError: print(0)' 2>/dev/null)
+    pre=""; [ "${open_prs:-0}" -gt 0 ] && pre="open な PR が ${open_prs} 件ある → 各 PR のレビュー・CI・マージを先に進める（resume の表）。並行して "
+    plan=$(printf '%s' "$issues_json" | python3 -I scripts/parallel_plan.py --exclude "$busy" --trusted "$TRUSTED" 2>/dev/null || echo NONE)
     nums=$(echo "$plan" | cut -d' ' -f2- | sed 's/[0-9][0-9]*/#&/g')
     case "$plan" in
-      PARALLEL*) decide "main がクリーン → parallel-work で $nums を並列に着手する（issue ごとに worktree のサブエージェント。確認を求めずに進める）" ;;
-      SINGLE*) decide "main がクリーン → 次の issue $nums に worktree で着手する（Agent の isolation: worktree か EnterWorktree。メインの作業ツリーは main のまま。related-issues.sh → implement-task）" ;;
-      *) decide "着手できる issue が無い → 人の作業待ち（needs-human）の一覧を報告する。リリース準備（release skill）の確認" ;;
+      PARALLEL*) decide "main がクリーン → ${pre}parallel-work で $nums を並列に着手する（issue ごとに worktree のサブエージェント。確認を求めずに進める）" ;;
+      SINGLE*) decide "main がクリーン → ${pre}次の issue $nums に worktree で着手する（Agent の isolation: worktree か EnterWorktree。メインの作業ツリーは main のまま。related-issues.sh → implement-task）" ;;
+      *) if [ "${open_prs:-0}" -gt 0 ]; then decide "着手できる新しい issue が無い（作業中を除く）→ open な PR ${open_prs} 件のレビュー・CI・マージを進める（resume の表）"
+         else decide "着手できる issue が無い → 人の作業待ち（needs-human）の一覧を報告する。リリース準備（release skill）の確認"; fi ;;
     esac
   fi
 fi
