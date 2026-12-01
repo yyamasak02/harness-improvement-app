@@ -123,7 +123,7 @@ make linux                                                           # build/bin
 - 適用前に対象ファイルの SHA-256 を、改善案を生成した時点の値と比較します。変わっていたら中止して再生成を促します。
 - 手順は「バックアップ → 同ディレクトリの temp ファイル → fsync → rename」。ロールバック自体もバックアップされます。
 - **AI の出力は自動保存されません。** 必ず diff プレビューを経由します。
-- AI に渡す digest と対象ファイル本文は、必ずマスキングを通します（`sk-ant-…`、AWS キー、GitHub/Slack トークン、Bearer、PEM 秘密鍵、メールアドレス、`password|secret|token|api_key = …`、ユーザー追加パターン）。
+- AI に渡す digest と対象ファイル本文は、必ずマスキングを通します（`sk-ant-…`、AWS キー、GitHub/Slack トークン、Bearer、PEM 秘密鍵、メールアドレス、`password|secret|token|api_key = …`、`--token 値`・`--secret-key 値` のような引数、`{"token":"…"}` のような JSON、ユーザー追加パターン）。閉じ引用符の無い値は行末まで伏せます。`--max-token 5` のように名前に数量の語（max・min・count・limit など）を含むものは秘密と見なしません。
 - `claude -p` は `--allowedTools Read,Write` に固定し、cwd はアプリの作業ディレクトリ内のジョブディレクトリに固定します。タイムアウト（既定 5 分）とキャンセルに対応します。
 
 ## 開発
