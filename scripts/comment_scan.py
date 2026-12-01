@@ -8,9 +8,12 @@ EXCLUDED = re.compile(r"(^|/)(node_modules|testdata)/|^frontend/(wailsjs|dist)/|
 GENERATED = re.compile(r"^// Code generated .* DO NOT EDIT\.$", re.M)
 REGEX_BEFORE_WORDS = {"return", "typeof", "case", "in", "of", "delete", "void", "throw", "new",
                       "instanceof", "else", "do", "yield", "await"}
-REGEX_BEFORE_CHARS = set("(,=:[!&|?{};+-*%<>~^")
+REGEX_BEFORE_CHARS = set("(,=:[!&|?{;+-*%<>~^")
 GO_DIRECTIVE = re.compile(r"^//(go:(build|embed|generate)\b|\s*\+build\b|\s*nolint\b)")
-GO_DECL = re.compile(r"^(package\s|(func\s+(\([^)]*\)\s*)?|type\s+|var\s+|const\s+)[A-Z]\w*|\s+[A-Z]\w*\b)")
+GO_TOP_DECL = re.compile(r"^(package\s|(func\s+(\([^)]*\)\s*)?|type\s+|var\s+|const\s+)[A-Z]\w*)")
+GO_MEMBER_DECL = re.compile(r"^\s+[A-Z]\w*\b")
+GO_GROUP_WORDS = {"type", "var", "const"}
+GO_TYPE_WORDS = {"struct", "interface"}
 TS_DIRECTIVE = re.compile(r"eslint-(disable|enable)|@ts-expect-error|^///\s*<reference\s")
 HASH_DIRECTIVE = {"py": re.compile(r"^#\s*(noqa\b|type:\s*ignore\b)"), "sh": re.compile(r"^#\s*shellcheck\s")}
 HEREDOC = re.compile(r"<<(-?)\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2")
@@ -84,13 +87,35 @@ def add_comment(out, src, start, end):
         out.append((line + k, part.strip()))
 
 
-def scan_c_like(src, lang):
+def go_block_kind(blocks, opener, prev_word, line_text):
+    parent = blocks[-1] if blocks else "top"
+    if parent == "top" and opener == "(" and prev_word in GO_GROUP_WORDS:
+        return "decl"
+    if opener == "{" and prev_word in GO_TYPE_WORDS:
+        if parent == "decl" or (parent == "top" and line_text.lstrip().startswith("type ")):
+            return "decl"
+    return "other"
+
+
+def scan_c_like(src, lang, line_kinds=None):
     out = []
     i, n = 0, len(src)
     prev_char, prev_word = "", ""
     stack = []
+    blocks = []
+    seen_i, seen_line = 0, 1
     while i < n:
         c = src[i]
+        if lang == "go" and line_kinds is not None and c in "\n{}()":
+            seen_line += src.count("\n", seen_i, i)
+            seen_i = i
+            if c == "\n":
+                line_kinds[seen_line + 1] = blocks[-1] if blocks else "top"
+            elif c in "{(":
+                line_start = src.rfind("\n", 0, i) + 1
+                blocks.append(go_block_kind(blocks, c, prev_word, src[line_start:i]))
+            elif blocks:
+                blocks.pop()
         if src.startswith("//", i):
             j = src.find("\n", i)
             j = n if j < 0 else j
@@ -197,14 +222,25 @@ def scan_hash(src, lang):
     return out
 
 
-def go_doc_allowed(line, lines, comment_lines):
+def line_kind(line_kinds, line):
+    while line > 1 and line not in line_kinds:
+        line -= 1
+    return line_kinds.get(line, "top")
+
+
+def go_doc_allowed(line, lines, comment_lines, line_kinds):
     k = line
     while k < len(lines) and k + 1 in comment_lines:
         k += 1
-    return k < len(lines) and bool(GO_DECL.match(lines[k]))
+    if k >= len(lines):
+        return False
+    kind = line_kind(line_kinds, k + 1)
+    if kind == "top":
+        return bool(GO_TOP_DECL.match(lines[k]))
+    return kind == "decl" and bool(GO_MEMBER_DECL.match(lines[k]))
 
 
-def allowed(lang, line, text, lines, comment_lines):
+def allowed(lang, line, text, lines, comment_lines, line_kinds):
     if "privacy-allow:" in text:
         return True
     if lang in ("sh", "py") and line == 1 and text.startswith("#!"):
@@ -212,7 +248,7 @@ def allowed(lang, line, text, lines, comment_lines):
     if lang == "go":
         if GO_DIRECTIVE.match(text):
             return True
-        return line in comment_lines and go_doc_allowed(line, lines, comment_lines)
+        return line in comment_lines and go_doc_allowed(line, lines, comment_lines, line_kinds)
     if lang == "ts":
         return bool(TS_DIRECTIVE.search(text))
     return bool(HASH_DIRECTIVE[lang].match(text))
@@ -222,14 +258,15 @@ def find_violations(path, src, only_lines=None):
     lang = lang_of(path)
     if lang is None or (lang == "go" and GENERATED.search(src)):
         return []
-    comments = (scan_c_like if lang in ("go", "ts") else scan_hash)(src, lang)
+    line_kinds = {}
+    comments = scan_c_like(src, lang, line_kinds) if lang in ("go", "ts") else scan_hash(src, lang)
     lines = src.split("\n")
     comment_lines = {ln for ln, text in comments if text and lines[ln - 1].strip() == text}
     out = []
     for ln, text in comments:
         if not text or (only_lines is not None and ln not in only_lines):
             continue
-        if not allowed(lang, ln, text, lines, comment_lines):
+        if not allowed(lang, ln, text, lines, comment_lines, line_kinds):
             out.append((path, ln, lang, text))
     return out
 
@@ -246,7 +283,7 @@ def added_lines(diff_args):
     result, path = {}, None
     for row in git("diff", "-U0", "--no-color", "--no-ext-diff", "--diff-filter=ACMR", *diff_args).splitlines():
         if row.startswith("+++ "):
-            path = row[6:] if row.startswith("+++ b/") else None
+            path = row[6:].rstrip("\t") if row.startswith("+++ b/") else None
             if path is not None:
                 result.setdefault(path, set())
         elif row.startswith("@@") and path is not None:

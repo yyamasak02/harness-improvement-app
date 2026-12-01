@@ -50,5 +50,5 @@
   - 実装は段階に分ける（バックエンド切り出し → 通信 → 設定に環境選択 → 配置とバージョン照合 → 実機確認は #52 に追記）。段階ごとに issue を起票する。
 - 2026-12-01 コメント禁止の検査（#242 段階 1）: 検査は字句解析で行い、追加・変更行だけを見る（pre-commit はステージ差分、pre-push・CI は base との差分）。既存コメントは段階 2 で削除し、完了後に CI を `--all` に切り替える。
   - 許可は issue の一覧に加え、機械向けの指示子 `/// <reference>`（vite の型参照）・`// +build`・`eslint-enable`・`# noqa`・`# type: ignore`・`# shellcheck` と、Go の `package` の doc コメント（公開 API の doc の一部）。`@ts-ignore` は許可しない。
-  - Go の doc は「行頭のコメントの直後の行が、公開識別子（func・メソッド・type・var・const・フィールド・グループ内の要素）の宣言」で判定する。行末コメントは許可しない。
+  - Go の doc は「行頭のコメントの直後の行が、公開識別子の宣言」で判定する。トップレベルでは func・メソッド・type・var・const・package、ブロック内では `type (` `var (` `const (` と `type ... struct {` / `interface {`（入れ子の struct を含む）の中の大文字始まりの要素だけを宣言とみなす（関数本体・複合リテラルの中は不可。PR #245 のレビュー）。行末コメントは許可しない。JSX テキスト中の `//` の誤検出は #249。
   - Python の docstring は文字列として扱い、検査しない（`#` のみ対象）。sh のヒアドキュメントの中身、`// Code generated ... DO NOT EDIT.` のファイル、`testdata/`・`frontend/wailsjs/` は対象外。
