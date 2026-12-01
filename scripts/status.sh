@@ -42,7 +42,6 @@ if [ -n "$dirty" ]; then
 else
   echo "作業ツリー: クリーン"
 fi
-# 残っている worktree（メイン以外）。マージ済みでクリーンなものは worktree-gc.sh で片付ける
 wt_count=$(( $(git worktree list --porcelain 2>/dev/null | grep -c '^worktree ') - 1 ))
 if [ "$wt_count" -gt 0 ]; then
   echo "worktree: ${wt_count} 件（メイン以外。片付け: bash scripts/worktree-gc.sh でドライラン → --apply）"
@@ -168,9 +167,7 @@ for pr, _, n, t, tags in sorted(rows):
     human=$(echo "$issues" | grep -c 'needs-human' || true)
     echo "  → 人の作業が必要（needs-human）: ${human} 件。エージェントが進められるのは、それ以外の p0/p1 から"
   fi
-  # main 上でクリーンなら、次に着手する issue を示す。並列に出せる組があれば parallel-work を既定にする（確認を求めずに従う）
   if [ "$branch" = "main" ] && [ -z "$dirty" ] && [ -z "$next" ]; then
-    # 作業中の issue（open な PR の head ブランチ・本文の Closes/Refs、worktree のブランチの番号）は候補から外す（二重着手の防止）
     wt_branches=$(git worktree list --porcelain 2>/dev/null | sed -n 's|^branch refs/heads/||p')
     busy=$(printf '%s' "$prs_json" | WT_BRANCHES="$wt_branches" python3 -I -c '
 import json, os, re, sys

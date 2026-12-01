@@ -83,6 +83,13 @@ repos:
         stages: [pre-push]
         always_run: true
         pass_filenames: false
+      - id: check-comments-range
+        name: 禁止コメントの検査（push 前・追加・変更行）
+        entry: bash scripts/check-comments.sh range origin/main
+        language: system
+        stages: [pre-push]
+        always_run: true
+        pass_filenames: false
       - id: check-privacy-range
         name: 個人情報・秘密・作者メールの検査（push 前）
         entry: bash scripts/check-privacy.sh range origin/main

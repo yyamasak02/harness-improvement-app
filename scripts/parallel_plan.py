@@ -21,8 +21,7 @@ import json
 import re
 import sys
 
-# タイトルから境界ファイルを触る見込みを判定する（見込みなので広めに取り、安全側＝直列に倒す）
-BOUNDARY = re.compile(
+TITLE_HINTS_OF_BOUNDARY_WORK = re.compile(
     r"フック|hook|settings|権限|deny|allow|security\.md|承認|approval|agents?/|change-approver|code-reviewer"
     r"|gh-post|gh-read|check-privacy|privacy_scan|injection_scan|merge-pr|review-verdict|check-harness|check-approvals",
     re.I,
@@ -39,7 +38,7 @@ def plan(items, max_n=3, exclude=frozenset(), trusted=None):
         pr = next((l.split("/", 1)[1] for l in labels if l.startswith("priority/")), "p9")
         rel = next((l.split("/", 1)[1] for l in labels if l.startswith("release/")), "z")
         areas = {l for l in labels if l.startswith("area/")}
-        serial = bool(BOUNDARY.search(i.get("title") or ""))
+        serial = bool(TITLE_HINTS_OF_BOUNDARY_WORK.search(i.get("title") or ""))
         if trusted is not None and (i.get("author") or {}).get("login") not in trusted:
             serial = True
         rows.append((pr, 0 if rel == "v0.1" else 1, i["number"], areas, serial))

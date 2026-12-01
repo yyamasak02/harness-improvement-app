@@ -159,7 +159,6 @@ expect_next issues "#51" "候補は同優先度なら v0.1 を先（#21 より #
 expect_not_next issues "#25" "needs-human の issue は候補にしない"
 expect_next issues "worktree で着手" "候補が 1 件なら worktree での単独実行を示す"
 expect_next parallel "parallel-work で #31 #32" "並列に出せる組があれば parallel-work を示す"
-# 作業中の issue（open な PR の head ブランチ・本文の Closes/Refs、worktree のブランチ）は候補にしない（二重着手の防止）
 git -C "$sr" worktree add -q "$tmp/sr-wt33" -b feat/33-c
 expect_next inprogress "#34" "作業中の issue を除いた残りを示す"
 for n in 31 32 33; do expect_not_next inprogress "#$n" "作業中の issue #$n は候補にしない"; done
@@ -189,15 +188,16 @@ out=$(STATUS_NO_GH=1 bash scripts/status.sh --brief 2>&1) && for sec in "== Git"
   case "$out" in *"$sec"*) echo "ok: status.sh に '$sec' がある" ;; *) echo "NG: status.sh に '$sec' が無い"; fail=1 ;; esac
 done
 
-# parallel_plan.py（次に着手する組の算出）: needs-human/blocked を除く・area が重ならない・境界ファイルの見込みは直列・最大 3 本
-iss() { # 番号 優先度 タイトル ラベル(カンマ区切り) -> JSON の 1 要素
-  local ls="" l arr=(); [ -n "$4" ] && IFS=, read -ra arr <<< "$4"
+iss() {
+  local number="$1" priority="$2" title="$3" labels_csv="$4" ls="" l arr=()
+  [ -n "$labels_csv" ] && IFS=, read -ra arr <<< "$labels_csv"
   for l in "${arr[@]}"; do ls="$ls,{\"name\":\"$l\"}"; done
-  printf '{"number":%s,"title":"%s","labels":[{"name":"priority/%s"}%s]}' "$1" "$3" "$2" "$ls"
+  printf '{"number":%s,"title":"%s","labels":[{"name":"priority/%s"}%s]}' "$number" "$title" "$priority" "$ls"
 }
-expect_plan() { # 期待 説明 JSON [引数]
-  local got; got=$(printf '%s' "$3" | python3 -I scripts/parallel_plan.py ${4:+$4})
-  [ "$got" = "$1" ] && echo "ok: 並列の組の算出（$2）" || { echo "NG: 並列の組の算出（$2）: got '$got' want '$1'"; fail=1; }
+expect_plan() {
+  local want="$1" desc="$2" issues_json="$3" extra_args="${4:-}" got
+  got=$(printf '%s' "$issues_json" | python3 -I scripts/parallel_plan.py $extra_args)
+  [ "$got" = "$want" ] && echo "ok: 並列の組の算出（$desc）" || { echo "NG: 並列の組の算出（$desc）: got '$got' want '$want'"; fail=1; }
 }
 expect_plan "PARALLEL 1 2" "area が重ならない 2 件" "[$(iss 1 p1 'feat: a' area/frontend),$(iss 2 p1 'fix: b' area/collector)]"
 expect_plan "PARALLEL 1 3" "area が重なる #2 は飛ばす" "[$(iss 1 p1 'feat: a' area/frontend),$(iss 2 p1 'fix: b' area/frontend),$(iss 3 p2 'fix: c' area/store)]"
@@ -218,7 +218,6 @@ expect_plan "SINGLE 2" "先頭が外部の投稿者なら直列" "[$(iss 2 p0 b 
 ppout=$(printf '[]' | python3 -I scripts/parallel_plan.py --max abc 2>&1); pprc=$?
 [ $pprc -eq 2 ] && case "$ppout" in *Traceback*) false ;; *) true ;; esac && echo "ok: --max の不正な値は使い方の誤りとして終了（例外で落ちない）" || { echo "NG: --max abc の扱いが不正 (rc=$pprc): $ppout"; fail=1; }
 
-# worktree-gc.sh（不要な worktree の片付け）: マージ済み（祖先・squash）かつクリーンなものだけ。既定はドライラン
 wg="$tmp/wg"; mkdir -p "$wg/scripts"; cp scripts/worktree-gc.sh "$wg/scripts/"
 (cd "$wg" && git init -q -b main && git config user.email t@example.com && git config user.name t \
   && echo a > a.txt && git add -A && git commit -qm "chore: base" \
@@ -229,7 +228,7 @@ wg="$tmp/wg"; mkdir -p "$wg/scripts"; cp scripts/worktree-gc.sh "$wg/scripts/"
 (cd "$tmp/wt-sq" && echo s1 > s.txt && git add -A && git commit -qm "feat: s1" && echo s2 >> s.txt && git commit -qam "feat: s2")
 (cd "$tmp/wt-open" && echo o > o.txt && git add -A && git commit -qm "feat: open")
 echo d > "$tmp/wt-dirty/d.txt"
-(cd "$wg" && git merge -q --squash sq >/dev/null && git commit -qm "feat: squash")   # sq は squash マージ済み
+(cd "$wg" && git merge -q --squash sq >/dev/null && git commit -qm "feat: squash")
 wgout=$(cd "$wg" && bash scripts/worktree-gc.sh 2>&1)
 case "$wgout" in *"削除対象: 0 件"*) echo "ok: 作ったばかりの worktree は使用中とみなして残す（既定 24 時間）" ;; *) echo "NG: 作ったばかりの worktree が削除対象になる"; echo "$wgout"; fail=1 ;; esac
 wgout=$(cd "$wg" && bash scripts/worktree-gc.sh --min-age-hours 0 2>&1); wgrc=$?
@@ -251,8 +250,6 @@ for bad in "--bogus" "--min-age-hours x"; do
 done
 grep -vE '^[[:space:]]*#' scripts/worktree-gc.sh | grep -qE -- '--force|rm -rf' && { echo "NG: worktree-gc.sh が --force / rm -rf を使っている"; fail=1; } || echo "ok: worktree-gc.sh は --force / rm -rf を使わない"
 git -C "$wg" worktree unlock "$tmp/wt-lock" 2>/dev/null || true
-# ignore 対象のファイルは git worktree remove で消える。作り直せる既知のパス（node_modules・ビルド成果物等）だけなら削除対象にして件数を示し、
-# それ以外（.env・メモ等）があれば既定で残す（--allow-ignored で削除対象にできる）
 (cd "$wg" && printf 'local.env\nnode_modules/\nfrontend/dist/*\n__pycache__/\n' > .gitignore && git add .gitignore && git commit -qm "chore: ignore" \
   && git worktree add -q "$tmp/wt-ign" -b ign && git worktree add -q "$tmp/wt-regen" -b regen)
 echo x > "$tmp/wt-ign/local.env"; mkdir -p "$tmp/wt-ign/node_modules/p"; echo x > "$tmp/wt-ign/node_modules/p/i.js"
@@ -263,13 +260,11 @@ case "$wgout" in *"残す: $tmp/wt-ign "*"作り直せない ignore 対象"*"loc
 case "$wgout" in *"削除対象: $tmp/wt-regen "*"ignore 対象"*"node_modules"*) echo "ok: 作り直せる ignore 対象だけなら削除対象にして件数を示す" ;; *) echo "NG: 作り直せる ignore 対象だけの worktree の扱いが不正"; echo "$wgout"; fail=1 ;; esac
 wgout=$(cd "$wg" && bash scripts/worktree-gc.sh --min-age-hours 0 --allow-ignored 2>&1)
 case "$wgout" in *"削除対象: $tmp/wt-ign "*"local.env"*) echo "ok: --allow-ignored なら作り直せない ignore 対象があっても削除対象（件数を示す）" ;; *) echo "NG: --allow-ignored が効かない"; echo "$wgout"; fail=1 ;; esac
-# detached HEAD は、消すとコミットに到達できなくなるので、祖先か差分が空のときだけマージ済みとする（squash・revert 後の一致は残す）
 (cd "$wg" && git worktree add -q --detach "$tmp/wt-detrev")
 (cd "$tmp/wt-detrev" && echo r > r.txt && git add -A && git commit -qm "feat: r")
 (cd "$wg" && git cherry-pick -x "$(git -C "$tmp/wt-detrev" rev-parse HEAD)" >/dev/null && git revert --no-edit HEAD >/dev/null) || { echo "NG: detached の検証用の履歴を作れない"; fail=1; }
 wgout=$(cd "$wg" && bash scripts/worktree-gc.sh --min-age-hours 0 2>&1)
 case "$wgout" in *"残す: $tmp/wt-detrev "*) echo "ok: detached で、同じ変更が基準の履歴にあっても（revert 済み）残す" ;; *) echo "NG: detached の revert 済みの変更が削除対象になる"; echo "$wgout"; fail=1 ;; esac
-# squash の判定: 基準側の履歴が長くても（パイプの途中終了で失敗扱いにならない）、利用者の diff 設定があっても判定できる
 wg2="$tmp/wg2"; mkdir -p "$wg2/scripts"; cp scripts/worktree-gc.sh "$wg2/scripts/"
 (cd "$wg2" && git init -q -b main && git config user.email t@example.com && git config user.name t \
   && echo a > a.txt && git add -A && git commit -qm "chore: base" && git worktree add -q "$tmp/wt2-sq" -b sq2 \
@@ -673,5 +668,117 @@ repo="$tmp/repo"; mkdir -p "$repo/scripts" "$repo/internal/x"; cp scripts/check-
     && echo "ok: [no-test-needed] で免除" || { echo "NG: 免除が効いていません"; exit 1; }
   echo 'package x' > internal/x/a_test.go && git add -A && git commit -qm "test: add"
   bash scripts/check-tests-changed.sh range main >/dev/null 2>&1 && echo "ok: テストを足すと通る" || { echo "NG: テストを足しても失敗"; exit 1; }
+) || fail=1
+
+cm="$tmp/cm"; mkdir -p "$cm"
+expect_comment() {
+  local name="$1" file="$2"
+  if bash scripts/check-comments.sh files "$file" >/dev/null 2>&1; then echo "NG: $name を検出できていません"; fail=1; else echo "ok: $name"; fi
+}
+expect_no_comment() {
+  local name="$1" file="$2" out
+  out=$(bash scripts/check-comments.sh files "$file" 2>&1) && echo "ok: $name" || { echo "NG: $name を誤検出"; printf '%s\n' "$out" | sed 's/^/  /'; fail=1; }
+}
+printf 'package x\n\n// helper は内部用。\nfunc helper() {}\n' > "$cm/unexported.go"
+expect_comment "Go の非公開関数のコメント" "$cm/unexported.go"
+printf 'package x\n\nfunc F() int {\n\tx := 1 // 末尾\n\treturn x\n}\n' > "$cm/trailing.go"
+expect_comment "Go の行末コメント" "$cm/trailing.go"
+printf 'package x\n\n/* ブロック */\nvar v = 1\n' > "$cm/block.go"
+expect_comment "Go のブロックコメント" "$cm/block.go"
+printf 'package x\n\nfunc f() {\n\t// 内部の説明\n\tDoThing()\n}\n' > "$cm/body_call.go"
+expect_comment "Go の関数本体内のコメント（次の行が大文字始まりの呼び出し）" "$cm/body_call.go"
+printf 'package x\n\nvar v = struct{ A int }{\n\t// note\n\tA: 1,\n}\n' > "$cm/literal.go"
+expect_comment "Go の複合リテラルのフィールド直前のコメント" "$cm/literal.go"
+printf 'package x\n\ntype (\n\t// T はグループ内の公開型。\n\tT struct {\n\t\t// In は入れ子の構造体のフィールド。\n\t\tIn struct {\n\t\t\t// Deep は公開フィールド。\n\t\t\tDeep int\n\t\t}\n\t}\n)\n\nconst (\n\t// A は公開定数。\n\tA = 1\n)\n\n// I は公開インターフェース。\ntype I interface {\n\t// M は公開メソッド。\n\tM() int\n}\n' > "$cm/groups.go"
+expect_no_comment "Go の type/const グループ・入れ子の struct・interface 内の doc" "$cm/groups.go"
+printf 'package x\n\n// F は公開関数。\nfunc F() {}\n\n// G は\n// 公開関数。\nfunc G() {}\n' > "$cm/doc_multi.go"
+expect_no_comment "Go の公開関数の doc（複数行）" "$cm/doc_multi.go"
+cat > "$cm/allowed.go" <<'GO'
+//go:build !windows
+
+// Package x は例。
+package x
+
+import _ "embed"
+
+//go:embed a.txt
+var data []byte
+
+// T は公開型。
+type T struct {
+	// Name は公開フィールド。
+	Name string
+}
+
+// M は公開メソッド。
+func (t *T) M() string { return "a // b /* c */" + `raw // d` + string('/') }
+
+// Max は公開定数。
+const Max = 3
+
+var u = "https://example.invalid/x" //nolint:unused
+var p = "x" // privacy-allow: 検査のダミー
+GO
+expect_no_comment "Go の許可対象（公開識別子の doc・指示子・文字列中の //）" "$cm/allowed.go"
+printf 'const a = 1 // 末尾\n' > "$cm/line.ts"
+expect_comment "TS の行コメント" "$cm/line.ts"
+printf 'export const J = (a: number, b: number) => <div>{a}/{b} // x</div>\n' > "$cm/jsx_div.tsx"
+expect_comment "TSX の } の直後の / を正規表現と誤認しない" "$cm/jsx_div.tsx"
+printf '/** doc も禁止 */\nexport const b = 2\n' > "$cm/doc.ts"
+expect_comment "TS の JSDoc" "$cm/doc.ts"
+cat > "$cm/allowed.tsx" <<'TS'
+/// <reference types="vite/client" />
+const url = "https://example.invalid/a"
+const re = /a\/\/b/g
+const re2 = /[/*]/
+const t = `x // ${url.replace(/\/\//, "")} /* y */ ${`n // ${1}`}`
+const d = 4 / 2 / 1
+// eslint-disable-next-line no-console
+console.log(url, re, re2, t, d)
+// @ts-expect-error 型の意図的な不一致
+const n: number = "s"
+export const C = () => <div className="a">t</div>
+TS
+expect_no_comment "TS の許可対象（指示子・文字列・正規表現・テンプレート・JSX）" "$cm/allowed.tsx"
+printf '#!/usr/bin/env bash\necho a # 末尾\n' > "$cm/trailing.sh"
+expect_comment "sh の行末コメント" "$cm/trailing.sh"
+printf '#!/usr/bin/env bash\n# 説明\necho a\n' > "$cm/line.sh"
+expect_comment "sh の行コメント" "$cm/line.sh"
+cat > "$cm/allowed.sh" <<'SH'
+#!/usr/bin/env bash
+echo "$#" "${#a}" '#' "a # b" x#y
+cat <<'EOF'
+# ヒアドキュメントの中身はコメントではない
+EOF
+# shellcheck disable=SC2034
+v=1
+SH
+expect_no_comment "sh の許可対象（シバン・\$#・引用符・ヒアドキュメント・shellcheck）" "$cm/allowed.sh"
+printf 'x = 1  # 末尾\n' > "$cm/line.py"
+expect_comment "py のコメント" "$cm/line.py"
+cat > "$cm/allowed.py" <<'PY'
+#!/usr/bin/env python3
+import os  # noqa: F401
+s = "#" + '#' + """
+# 三重引用符の中
+"""
+PY
+expect_no_comment "py の許可対象（シバン・noqa・文字列）" "$cm/allowed.py"
+cr="$tmp/cr"; mkdir -p "$cr"; csh="$PWD/scripts/check-comments.sh"
+(
+  cd "$cr" && git init -q -b main && git config user.email t@example.com && git config user.name t
+  printf 'package x\n\n// old は既存のコメント。\nfunc old() {}\n' > a.go && git add -A && git commit -qm "chore: base"
+  printf 'package x\n\n// old は既存のコメント。\nfunc old() {}\n\nfunc added() {}\n' > a.go && git add a.go
+  bash "$csh" staged >/dev/null 2>&1 && echo "ok: staged は既存のコメントでは落ちない" || { echo "NG: 既存のコメントで落ちた"; exit 1; }
+  printf 'package x\n\n// old は既存のコメント。\nfunc old() {}\n\n// added は新しいコメント。\nfunc added() {}\n' > a.go && git add a.go
+  if bash "$csh" staged >/dev/null 2>&1; then echo "NG: 追加したコメントを staged で検出できていません"; exit 1; else echo "ok: 追加したコメントを staged で検出"; fi
+  git commit -qm "feat: add"
+  if bash "$csh" range HEAD~1 >/dev/null 2>&1; then echo "NG: range で追加したコメントを検出できていません"; exit 1; else echo "ok: range で追加したコメントを検出"; fi
+  printf 'echo a\n' > 'sp ace.sh' && git add 'sp ace.sh'
+  bash "$csh" staged >/dev/null 2>&1 && echo "ok: 空白を含むパスを staged で検査できる" || { echo "NG: 空白を含むパスで失敗"; exit 1; }
+  printf 'echo a # 末尾\n' > 'sp ace.sh' && git add 'sp ace.sh'
+  if bash "$csh" staged >/dev/null 2>&1; then echo "NG: 空白を含むパスの追加コメントを検出できていません"; exit 1; else echo "ok: 空白を含むパスの追加コメントを検出"; fi
+  git rm -q --cached 'sp ace.sh' && rm -f 'sp ace.sh'
+  out=$(bash "$csh" --all 2>&1); { [ $? = 1 ] && echo "$out" | grep -q '合計 2 行'; } && echo "ok: --all は残数を表示する" || { echo "NG: --all の残数表示が違う: $out"; exit 1; }
 ) || fail=1
 exit $fail
