@@ -11,7 +11,7 @@ const sources = import.meta.glob<string>(['./**/*.{ts,tsx}', '!./**/*.test.{ts,t
 // 層（拡張子なしの src 相対パス）。import は「自分より小さい層」にのみ許される。
 export const layerOf = (mod: string): number | undefined => {
   if (mod.startsWith('pages/')) return 4
-  return ({types: 0, paths: 0, diff: 0, mockApi: 1, api: 2, hooks: 3, components: 3, DiffView: 3, App: 5, main: 6} as Record<string, number>)[mod]
+  return ({types: 0, paths: 0, diff: 0, messages: 0, mockApi: 1, i18n: 1, api: 2, hooks: 3, components: 3, DiffView: 3, App: 5, main: 6} as Record<string, number>)[mod]
 }
 
 // 現状の違反 "from -> to" と理由。増やすのは禁止（上限は ALLOWLIST_CAP で固定。減らしたら同じだけ下げる）。目標は 0。

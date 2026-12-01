@@ -3,6 +3,7 @@ import {api} from '../api'
 import {Card, ErrorBox, Loading, LoadingButton} from '../components'
 import DiffView from '../DiffView'
 import {useAsync, useIndexVersion} from '../hooks'
+import {useI18n} from '../i18n'
 import type {TargetContent} from '../types'
 
 const base = (p: string) => p.split(/[\\/]/).pop() ?? p
@@ -20,6 +21,7 @@ function Inner({cur, onApplied}: {cur: TargetContent; onApplied: (id: string) =>
   const [error, setError] = useState('')
   const [applying, setApplying] = useState(false)
   const changed = text !== cur.content
+  const {t} = useI18n()
 
   async function apply() {
     setError(''); setApplying(true)
@@ -37,15 +39,15 @@ function Inner({cur, onApplied}: {cur: TargetContent; onApplied: (id: string) =>
         <>
           <DiffView original={cur.content} proposed={text} editing onChange={setText} />
           <div className="flex gap-2">
-            <LoadingButton className="btn btn-primary" busy={applying} busyLabel="適用中…" disabled={!changed} onClick={() => void apply()}>適用</LoadingButton>
-            <button className="btn btn-secondary" disabled={applying} onClick={() => { setText(cur.content); setEditing(false) }}>破棄</button>
+            <LoadingButton className="btn btn-primary" busy={applying} busyLabel={t('common.applying')} disabled={!changed} onClick={() => void apply()}>{t('common.apply')}</LoadingButton>
+            <button className="btn btn-secondary" disabled={applying} onClick={() => { setText(cur.content); setEditing(false) }}>{t('common.discard')}</button>
           </div>
-          <p className="text-xs text-muted">適用すると変更前の内容がバックアップされ、変更履歴からロールバックできます。</p>
+          <p className="text-xs text-muted">{t('memory.applyNote')}</p>
         </>
       ) : (
         <>
           <pre data-testid="memory-body" className="max-h-96 overflow-auto whitespace-pre-wrap rounded-ctl border bg-subtle p-3 text-sm">{cur.content}</pre>
-          <button className="btn btn-secondary" onClick={() => setEditing(true)}>編集</button>
+          <button className="btn btn-secondary" onClick={() => setEditing(true)}>{t('memory.edit')}</button>
         </>
       )}
     </div>
@@ -54,6 +56,7 @@ function Inner({cur, onApplied}: {cur: TargetContent; onApplied: (id: string) =>
 
 export default function Memory() {
   const idxVer = useIndexVersion()
+  const {t} = useI18n()
   const [ver, setVer] = useState(0)
   const list = useAsync(() => api.listMemories(), [idxVer, ver])
   const [selected, setSelected] = useState('')
@@ -61,13 +64,13 @@ export default function Memory() {
 
   return (
     <div className="space-y-4">
-      <h2 className="text-xl font-bold">メモリ</h2>
-      <p className="text-sm text-muted">プロジェクトメモリの閲覧と編集です。編集は差分を確認してから適用します。重複・古いメモリには印が付きます。</p>
+      <h2 className="text-xl font-bold">{t('memory.title')}</h2>
+      <p className="text-sm text-muted">{t('memory.intro')}</p>
       <ErrorBox message={list.error} />
       {notice && <p role="status" className="alert alert-success">{notice}</p>}
       <div className="grid gap-4 lg:grid-cols-[360px_1fr]">
-        <Card title="メモリ一覧">
-          <ul className="space-y-2" aria-label="メモリ一覧">
+        <Card title={t('memory.list')}>
+          <ul className="space-y-2" aria-label={t('memory.list')}>
             {list.data?.map((m) => (
               <li key={m.target.path}>
                 <button className="list-item" aria-current={selected === m.target.path ? true : undefined}
@@ -75,20 +78,20 @@ export default function Memory() {
                   <div className="text-xs text-muted">{m.project}</div>
                   <div className="break-all">{base(m.target.path)}</div>
                   <div className="mt-1 flex gap-1 text-xs">
-                    {m.stale && <span className="badge badge-warning">古い</span>}
+                    {m.stale && <span className="badge badge-warning">{t('memory.stale')}</span>}
                     {m.duplicateOf.length > 0 && (
-                      <span className="badge badge-warning" title={m.duplicateOf.join('\n')}>重複: {m.duplicateOf.map(base).join(', ')}</span>
+                      <span className="badge badge-warning" title={m.duplicateOf.join('\n')}>{t('memory.duplicate', {list: m.duplicateOf.map(base).join(', ')})}</span>
                     )}
                   </div>
                 </button>
               </li>
             ))}
-            {list.data?.length === 0 && <li className="text-sm text-muted">メモリはまだありません。</li>}
+            {list.data?.length === 0 && <li className="text-sm text-muted">{t('common.noMemories')}</li>}
           </ul>
         </Card>
-        <Card title="内容">
-          {selected ? <Editor key={selected} path={selected} onApplied={(id) => { setNotice(`適用しました（バックアップ ID: ${id}）`); setVer((v) => v + 1) }} />
-            : <p className="text-sm text-muted">メモリを選択してください。</p>}
+        <Card title={t('common.content')}>
+          {selected ? <Editor key={selected} path={selected} onApplied={(id) => { setNotice(t('memory.appliedNotice', {id})); setVer((v) => v + 1) }} />
+            : <p className="text-sm text-muted">{t('memory.select')}</p>}
         </Card>
       </div>
     </div>

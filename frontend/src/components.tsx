@@ -1,4 +1,5 @@
 import type {ButtonHTMLAttributes, ReactNode} from 'react'
+import {useI18n} from './i18n'
 
 export function Card({title, children}: {title?: string; children: ReactNode}) {
   return (
@@ -34,10 +35,11 @@ export function Spinner({className = ''}: {className?: string}) {
 }
 
 /** 読み込み中の表示。スクリーンリーダーにも通知される。 */
-export function Loading({label = '読み込み中…'}: {label?: string}) {
+export function Loading({label}: {label?: string}) {
+  const {t} = useI18n()
   return (
     <p role="status" aria-live="polite" aria-busy="true" className="flex items-center gap-2 text-sm text-muted">
-      <Spinner />{label}
+      <Spinner />{label ?? t('common.loading')}
     </p>
   )
 }

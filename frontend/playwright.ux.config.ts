@@ -10,7 +10,7 @@ export default defineConfig({
   retries: 0,
   timeout: 120_000,
   reporter: 'list',
-  use: {baseURL: 'http://127.0.0.1:4173', browserName: 'chromium'},
+  use: {baseURL: 'http://127.0.0.1:4173', browserName: 'chromium', locale: 'ja-JP'},
   webServer: {
     command: 'npx vite preview --host 127.0.0.1 --port 4173 --strictPort',
     url: 'http://127.0.0.1:4173',

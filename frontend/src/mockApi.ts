@@ -38,7 +38,7 @@ export function mockApi(): Api {
   }
   const hashOf = (p: string) => (p in files ? 'h:' + files[p].length + ':' + files[p].slice(0, 8) : 'absent')
   let history: T.BackupEntry[] = []
-  let cfg: T.Config = {claudePath: '', model: '', excludedProjects: [], correctionPatterns: ['違う', "don't"], maskPatterns: [], timeoutSeconds: 300, dailyReportEnabled: false, dailyReportTime: '', autoSuggestEnabled: false}
+  let cfg: T.Config = {claudePath: '', model: '', excludedProjects: [], correctionPatterns: ['違う', "don't"], maskPatterns: [], timeoutSeconds: 300, dailyReportEnabled: false, dailyReportTime: '', autoSuggestEnabled: false, language: ''}
   const reports: Record<string, string> = {}
   let cancelFn: (() => void) | null = null
   // E2E が実行中表示を確認できるよう、時間のかかる操作の応答を遅らせる（window.__mockSlowMs。通常は 0）
