@@ -66,6 +66,9 @@ func TestMask(t *testing.T) {
 		{"頭字語と数量の語", "HTTPMaxToken=5 tokenHTTPCount=6 MAXToken=7", "HTTPMaxToken=5 tokenHTTPCount=6 MAXToken=7"},
 		{"頭字語と秘密の語", "HTTPToken=abc", "HTTPToken=[MASKED:secret]"},
 		{"数量の語を接頭辞に持つ名前は伏せない（受け入れた判断）", "--total-access-token abc", "--total-access-token abc"},
+		{"閉じ引用符なし フラグ CRLF", "--token \"abc def\r\nnext", "--token [MASKED:secret]\r\nnext"},
+		{"閉じ引用符なし kv CRLF", "token: 'abc def\r\nnext", "token: [MASKED:secret]\r\nnext"},
+		{"閉じ引用符なし json CRLF", "{\"token\":\"abc def\r\nnext", "{\"token\":\"[MASKED:secret]\"\r\nnext"},
 		{"custom", "see PRJ-42", "see [MASKED:proj]"},
 		{"何も無し", "ふつうの文章", "ふつうの文章"},
 	}

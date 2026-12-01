@@ -26,10 +26,10 @@ func mask(kind string) string { return "[MASKED:" + kind + "]" }
 
 const (
 	secretName  = `(?:password|passwd|secret|token|(?:secret|private|access|api|auth|encryption|signing|client)[-_]?key)`
-	quotedValue = `"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|"[^\n]*|'[^\n]*`
+	quotedValue = `"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|"[^\r\n]*|'[^\r\n]*`
 	flagPattern = `(?i)(^|\s)(--?((?:[a-z0-9]+[-_]?)*` + secretName + `)(?:=|\s+))(?:` + quotedValue + `|-?[^\s-]\S*)`
 	kvPattern   = `(?i)(([A-Za-z0-9_\-]*` + secretName + `)\s*[:=]\s*)(?:` + quotedValue + `|\S+)`
-	jsonPattern = `(?i)("([A-Za-z0-9_\-]*` + secretName + `)"\s*:\s*)(?:"(?:\\.|[^"\\])*"|"[^\n]*|-?\d[\d.eE+\-]*)`
+	jsonPattern = `(?i)("([A-Za-z0-9_\-]*` + secretName + `)"\s*:\s*)(?:"(?:\\.|[^"\\])*"|"[^\r\n]*|-?\d[\d.eE+\-]*)`
 )
 
 var quantityWords = map[string]bool{
