@@ -42,14 +42,17 @@ case "$cmd" in
         echo "CHANGELOG の [Unreleased] が空です。リリースする変更を書いてください"; exit 1
       fi
     fi
+    prev=$(git tag --merged HEAD --list 'v[0-9]*' --sort=-creatordate | head -1)
+    overview=$( { if [ -n "$prev" ]; then git log --format=%s "$prev..HEAD"; else git log --format=%s; fi; } \
+      | python3 -I scripts/release_plan.py overview --changelog CHANGELOG.md --since "$prev" --note "${rcnote:-}")
     git switch -q -c "release/$tag"
     today=$(date +%Y-%m-%d)
     # [Unreleased] を新しい節に確定し、空の [Unreleased] を先頭に作る
-    python3 -I - "$ver" "$today" "${rcnote:-}" <<'PY'
+    python3 -I - "$ver" "$today" "${rcnote:-}" "$overview" <<'PY'
 import re, sys
-ver, today, note = sys.argv[1:4]
+ver, today, note, overview = sys.argv[1:5]
 s = open("CHANGELOG.md", encoding="utf-8").read()
-sec = "## [%s] - %s" % (ver, today) + ("\n\n- %s" % note if note else "")
+sec = "## [%s] - %s\n\n%s" % (ver, today, overview) + ("\n\n- %s" % note if note else "")
 s = s.replace("## [Unreleased]", "## [Unreleased]\n\n" + sec, 1)
 open("CHANGELOG.md", "w", encoding="utf-8").write(s)
 PY
@@ -73,6 +76,7 @@ Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
     git rev-parse -q --verify "refs/tags/$tag" >/dev/null && { echo "タグ $tag は既にローカルに存在します"; exit 1; }
     git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1 && { echo "タグ $tag は既にリモートに存在します"; exit 1; }
     bash scripts/check-version.sh "$tag"
+    python3 -I scripts/release_plan.py check --changelog CHANGELOG.md --version "$ver" || exit 1
     head=$(git rev-parse HEAD)
     # HEAD の CI が全て成功していること
     run=$(gh run list --workflow CI --branch main --limit 20 --json databaseId,headSha,status,conclusion --jq "[.[]|select(.headSha==\"$head\")][0]")

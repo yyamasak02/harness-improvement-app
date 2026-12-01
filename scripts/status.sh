@@ -187,6 +187,24 @@ print(",".join(sorted(nums, key=int)))
     open_prs=$(printf '%s' "$prs_json" | python3 -I -c 'import json,sys
 try: print(len(json.load(sys.stdin)))
 except ValueError: print(0)' 2>/dev/null)
+    open_p0=$(printf '%s' "$issues_json" | python3 -I -c 'import json,sys
+try: print(sum(1 for i in json.load(sys.stdin) if any(l["name"] == "priority/p0" for l in i["labels"])))
+except (ValueError, KeyError, TypeError): print(0)' 2>/dev/null)
+    main_ci=$(g run list --workflow CI --branch main --limit 20 --json headSha,status,conclusion \
+      | python3 -I -c 'import json,sys
+try: runs = [r for r in json.load(sys.stdin) if r.get("headSha") == sys.argv[1]]
+except ValueError: runs = []
+print("unknown" if not runs else (runs[0].get("conclusion") or runs[0].get("status") or "unknown"))' "$sha" 2>/dev/null)
+    last_tag=$(git tag --merged HEAD --list 'v[0-9]*' --sort=-creatordate 2>/dev/null | head -1)
+    last_tag_date=""; [ -n "$last_tag" ] && last_tag_date=$(git for-each-ref "refs/tags/$last_tag" --format='%(creatordate:short)')
+    release=$(python3 -I scripts/release_plan.py due --changelog CHANGELOG.md --last-tag "$last_tag" --last-tag-date "$last_tag_date" \
+      --today "${STATUS_TODAY:-$(date +%Y-%m-%d)}" --open-p0 "${open_p0:-0}" --main-ci "${main_ci:-unknown}" --open-prs "${open_prs:-0}" 2>/dev/null || echo "NOTDUE 判定できません")
+    section "リリース（定期リリースの判定）"
+    echo "  前回のタグ: ${last_tag:-なし}${last_tag_date:+（$last_tag_date）} / ${release}"
+    case "$release" in
+      DUE*) rel_ver=$(echo "$release" | cut -d' ' -f2)
+        decide "リリース候補（${release#DUE }）→ ユーザーの指示を待たずに release skill を最後まで進める（release.sh prepare $rel_ver → 準備 PR → 独立レビュー → merge-pr.sh → release.sh tag $rel_ver）。タグの push だけをユーザーに依頼する" ;;
+    esac
     pre=""; [ "${open_prs:-0}" -gt 0 ] && pre="open な PR が ${open_prs} 件ある → 各 PR のレビュー・CI・マージを先に進める（resume の表）。並行して "
     plan=$(printf '%s' "$issues_json" | python3 -I scripts/parallel_plan.py --exclude "$busy" --trusted "$TRUSTED" 2>/dev/null || echo NONE)
     nums=$(echo "$plan" | cut -d' ' -f2- | sed 's/[0-9][0-9]*/#&/g')
