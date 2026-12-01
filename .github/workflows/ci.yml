@@ -106,6 +106,14 @@ jobs:
         run: |
           git fetch origin "$BASE"
           bash scripts/check-changelog.sh "origin/$BASE"
+      - name: リリース準備の PR は Release ノートの概要節（改善点のサマリ）を持つ
+        env:
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          case "$HEAD_REF" in
+            release/v*) python3 -I scripts/release_plan.py check --changelog CHANGELOG.md --version "${HEAD_REF#release/v}" ;;
+            *) echo "リリース準備の PR ではないため対象外" ;;
+          esac
       - name: 禁止コメントを追加していないこと（PR の追加・変更行。公開 API の doc と指示子のみ可）
         env:
           BASE: ${{ github.event.pull_request.base.ref }}

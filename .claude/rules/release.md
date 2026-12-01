@@ -1,5 +1,5 @@
 ---
-paths: ["CHANGELOG.md", "wails.json", "scripts/release.sh", "scripts/check-version.sh", ".github/workflows/release.yml"]
+paths: ["CHANGELOG.md", "wails.json", "scripts/release.sh", "scripts/check-version.sh", "scripts/release_plan.py", ".github/workflows/release.yml"]
 description: バージョン・CHANGELOG・リリースタグの規則（リリースに関わる作業で必ず従う）
 ---
 # リリース規則
@@ -13,6 +13,12 @@ description: バージョン・CHANGELOG・リリースタグの規則（リリ�
 - `CHANGELOG.md`（Keep a Changelog 形式）の `## [Unreleased]` に、**`feat` / `fix` の PR で必ず追記**する（`scripts/check-changelog.sh` が CI で検査。ユーザーに見えない変更は PR 本文に `[no-changelog]: 理由`）。
 - 区分: 追加 / 変更 / 非推奨 / 削除 / 修正 / セキュリティ。ユーザーが読んで分かる言葉で書く（実装の詳細は書かない）。
 - リリース時に `scripts/release.sh prepare` が `[Unreleased]` を `[X.Y.Z] - 日付` に確定する。Release ノートはこの節から生成される。
+- 版の節の先頭には「### 概要」（改善点のサマリ。利用者向けの改善と開発基盤の改善）を置く。`release.sh prepare` が自動で作る。無い・空なら `release.sh tag`・`release.yml`・リリース準備 PR の CI が失敗する（`scripts/release_plan.py check`）。
+
+## いつリリースするか（定期リリース）
+- `scripts/status.sh` が「リリース候補」を示したら、ユーザーの指示を待たずに `release` skill を最後まで進め（準備 PR → 独立レビュー → マージ → ローカルのタグ作成）、**タグの push だけをユーザーに依頼する**。
+- 条件: `[Unreleased]` が空でない／項目 5 件以上、または前回のタグから 7 日以上／open な p0 が無い／main の CI が成功／open な PR が無い（`scripts/release_plan.py due`。閾値の理由は `docs/decisions.md`）。
+- 正式版（`v0.1.0`）は人の確認待ちのため、それまでは rc（`0.1.0-rc.N`）で定期的に出す。
 
 ## 手順（`release` skill に詳細）
 1. 事前確認: open の p0/p1 issue、人の検証（`type/verification`・`status/needs-human`）が済んでいること。
