@@ -23,9 +23,12 @@ Claude Code を使う → ログ・メモリが溜まる → AI が改善案を�
 
 ## インストール
 
-> **現在、正式リリース（インストーラ付きの Release）はまだ公開されていません。** 公開されるまでは、先に「[リリースが出るまでの暫定手順（ソースからビルド）](#リリースが出るまでの暫定手順ソースからビルド)」を使ってください。以降の macOS / Windows の手順は **リリース公開後** のものです。
+> **現在、正式リリース（`v0.1.0`）はまだ公開されていません。** 公開されているのは検証用の pre-release（`v0.1.0-rc.N`。[Releases](../../releases) で「Pre-release」と表示される）だけです。入手方法は次の順で選んでください。
 >
-> Release ページには GitHub が自動で「Source code (zip / tar.gz)」を付けますが、それはソースコードです。リリース公開後に使うのは、下記のインストーラ（`.dmg` / `-installer.exe`）だけです。
+> 1. [Releases](../../releases) の最新の pre-release の「Assets」に、お使いの OS のインストーラ（macOS: `harness-app.dmg`、Windows: `harness-app-amd64-installer.exe`、Linux: `harness-app_<バージョン>_amd64.deb`）があれば、それを使えます。導入方法は以降の OS ごとの節と同じです。pre-release は検証用で、macOS・Windows の実機での起動は未確認です。
+> 2. 該当するインストーラが無い場合は、「[リリースが出るまでの暫定手順（ソースからビルド）](#リリースが出るまでの暫定手順ソースからビルド)」を使ってください。
+>
+> Release ページには GitHub が自動で「Source code (zip / tar.gz)」を付けますが、それはソースコードです。使うのは上記のインストーラ（`.dmg` / `-installer.exe` / `.deb`）だけです。以降の macOS / Windows / .deb の手順の「リリース公開後」は、pre-release を含みます。
 
 ### リリースが出るまでの暫定手順（ソースからビルド）
 
