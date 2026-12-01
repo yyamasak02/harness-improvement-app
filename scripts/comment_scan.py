@@ -1,0 +1,306 @@
+import os
+import re
+import subprocess
+import sys
+
+LANGS = {".go": "go", ".ts": "ts", ".tsx": "ts", ".sh": "sh", ".py": "py"}
+EXCLUDED = re.compile(r"(^|/)(node_modules|testdata)/|^frontend/(wailsjs|dist)/|^build/")
+GENERATED = re.compile(r"^// Code generated .* DO NOT EDIT\.$", re.M)
+REGEX_BEFORE_WORDS = {"return", "typeof", "case", "in", "of", "delete", "void", "throw", "new",
+                      "instanceof", "else", "do", "yield", "await"}
+REGEX_BEFORE_CHARS = set("(,=:[!&|?{};+-*%<>~^")
+GO_DIRECTIVE = re.compile(r"^//(go:(build|embed|generate)\b|\s*\+build\b|\s*nolint\b)")
+GO_DECL = re.compile(r"^(package\s|(func\s+(\([^)]*\)\s*)?|type\s+|var\s+|const\s+)[A-Z]\w*|\s+[A-Z]\w*\b)")
+TS_DIRECTIVE = re.compile(r"eslint-(disable|enable)|@ts-expect-error|^///\s*<reference\s")
+HASH_DIRECTIVE = {"py": re.compile(r"^#\s*(noqa\b|type:\s*ignore\b)"), "sh": re.compile(r"^#\s*shellcheck\s")}
+HEREDOC = re.compile(r"<<(-?)\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2")
+GUIDE = ("コメントは禁止です（#242）。許可: Go のエクスポート識別子・package の doc コメント、指示子"
+         "（//go:build・//go:embed・//go:generate・//nolint・eslint-disable・@ts-expect-error・/// <reference>・"
+         "# noqa・# type: ignore・# shellcheck）、シバン、privacy-allow:。説明は命名・関数分割・docs に移すこと")
+
+
+def lang_of(path):
+    if EXCLUDED.search(path):
+        return None
+    return LANGS.get(os.path.splitext(path)[1])
+
+
+def skip_quoted(src, i, quote, multiline):
+    n = len(src)
+    i += 1
+    while i < n:
+        c = src[i]
+        if c == "\\":
+            i += 2
+            continue
+        if c == quote:
+            return i + 1
+        if c == "\n" and not multiline:
+            return i
+        i += 1
+    return n
+
+
+def skip_regex(src, i):
+    n = len(src)
+    j = i + 1
+    in_class = False
+    while j < n:
+        c = src[j]
+        if c == "\n":
+            return None
+        if c == "\\":
+            j += 2
+            continue
+        if c == "[":
+            in_class = True
+        elif c == "]":
+            in_class = False
+        elif c == "/" and not in_class:
+            return j + 1
+        j += 1
+    return None
+
+
+def scan_template(src, i, stack):
+    n = len(src)
+    while i < n:
+        c = src[i]
+        if c == "\\":
+            i += 2
+            continue
+        if c == "`":
+            return i + 1
+        if src.startswith("${", i):
+            stack.append(0)
+            return i + 2
+        i += 1
+    return n
+
+
+def add_comment(out, src, start, end):
+    line = src.count("\n", 0, start) + 1
+    for k, part in enumerate(src[start:end].split("\n")):
+        out.append((line + k, part.strip()))
+
+
+def scan_c_like(src, lang):
+    out = []
+    i, n = 0, len(src)
+    prev_char, prev_word = "", ""
+    stack = []
+    while i < n:
+        c = src[i]
+        if src.startswith("//", i):
+            j = src.find("\n", i)
+            j = n if j < 0 else j
+            add_comment(out, src, i, j)
+            i = j
+            continue
+        if src.startswith("/*", i):
+            j = src.find("*/", i + 2)
+            j = n if j < 0 else j + 2
+            add_comment(out, src, i, j)
+            i = j
+            continue
+        if c in "\"'":
+            i = skip_quoted(src, i, c, False)
+            prev_char, prev_word = "x", ""
+            continue
+        if c == "`":
+            if lang == "go":
+                j = src.find("`", i + 1)
+                i = n if j < 0 else j + 1
+            else:
+                i = scan_template(src, i + 1, stack)
+            prev_char, prev_word = "x", ""
+            continue
+        if lang == "ts":
+            if c == "{" and stack:
+                stack[-1] += 1
+            elif c == "}" and stack:
+                if stack[-1] == 0:
+                    stack.pop()
+                    i = scan_template(src, i + 1, stack)
+                    prev_char, prev_word = "x", ""
+                    continue
+                stack[-1] -= 1
+            elif c == "/" and prev_char != "<" and (prev_char in REGEX_BEFORE_CHARS or prev_char == ""
+                                                    or prev_word in REGEX_BEFORE_WORDS):
+                j = skip_regex(src, i)
+                if j is not None:
+                    i = j
+                    prev_char, prev_word = "x", ""
+                    continue
+        if c.isalnum() or c in "_$":
+            m = re.match(r"[\w$]+", src[i:i + 64])
+            prev_word, prev_char = m.group(0), "x"
+            i += len(m.group(0))
+            continue
+        if not c.isspace():
+            prev_char, prev_word = c, ""
+        i += 1
+    return out
+
+
+def scan_hash(src, lang):
+    out = []
+    i, n = 0, len(src)
+    pending = []
+    while i < n:
+        c = src[i]
+        if c == "\n":
+            i += 1
+            for strip_tabs, word in pending:
+                while i < n:
+                    j = src.find("\n", i)
+                    j = n if j < 0 else j
+                    body = src[i:j]
+                    i = j + 1
+                    if (body.lstrip("\t") if strip_tabs else body).rstrip() == word:
+                        break
+            pending = []
+            continue
+        if c == "\\":
+            i += 2
+            continue
+        if lang == "py" and c in "\"'":
+            triple = src.startswith(c * 3, i)
+            if triple:
+                j = i + 3
+                while j < n and not src.startswith(c * 3, j):
+                    j += 2 if src[j] == "\\" else 1
+                i = min(n, j + 3)
+            else:
+                i = skip_quoted(src, i, c, False)
+            continue
+        if lang == "sh" and c == "'":
+            j = src.find("'", i + 1)
+            i = n if j < 0 else j + 1
+            continue
+        if lang == "sh" and c == '"':
+            i = skip_quoted(src, i, c, True)
+            continue
+        if lang == "sh" and src.startswith("<<", i) and not src.startswith("<<<", i):
+            m = HEREDOC.match(src, i)
+            if m:
+                pending.append((m.group(1) == "-", m.group(3)))
+                i = m.end()
+                continue
+        if c == "#" and (lang == "py" or i == 0 or src[i - 1] in " \t\n;|&()"):
+            j = src.find("\n", i)
+            j = n if j < 0 else j
+            add_comment(out, src, i, j)
+            i = j
+            continue
+        i += 1
+    return out
+
+
+def go_doc_allowed(line, lines, comment_lines):
+    k = line
+    while k < len(lines) and k + 1 in comment_lines:
+        k += 1
+    return k < len(lines) and bool(GO_DECL.match(lines[k]))
+
+
+def allowed(lang, line, text, lines, comment_lines):
+    if "privacy-allow:" in text:
+        return True
+    if lang in ("sh", "py") and line == 1 and text.startswith("#!"):
+        return True
+    if lang == "go":
+        if GO_DIRECTIVE.match(text):
+            return True
+        return line in comment_lines and go_doc_allowed(line, lines, comment_lines)
+    if lang == "ts":
+        return bool(TS_DIRECTIVE.search(text))
+    return bool(HASH_DIRECTIVE[lang].match(text))
+
+
+def find_violations(path, src, only_lines=None):
+    lang = lang_of(path)
+    if lang is None or (lang == "go" and GENERATED.search(src)):
+        return []
+    comments = (scan_c_like if lang in ("go", "ts") else scan_hash)(src, lang)
+    lines = src.split("\n")
+    comment_lines = {ln for ln, text in comments if text and lines[ln - 1].strip() == text}
+    out = []
+    for ln, text in comments:
+        if not text or (only_lines is not None and ln not in only_lines):
+            continue
+        if not allowed(lang, ln, text, lines, comment_lines):
+            out.append((path, ln, lang, text))
+    return out
+
+
+def git(*args):
+    r = subprocess.run(["git", "-c", "core.quotePath=false", *args], capture_output=True, text=True)
+    if r.returncode != 0:
+        sys.stderr.write(r.stderr)
+        sys.exit(2)
+    return r.stdout
+
+
+def added_lines(diff_args):
+    result, path = {}, None
+    for row in git("diff", "-U0", "--no-color", "--no-ext-diff", "--diff-filter=ACMR", *diff_args).splitlines():
+        if row.startswith("+++ "):
+            path = row[6:] if row.startswith("+++ b/") else None
+            if path is not None:
+                result.setdefault(path, set())
+        elif row.startswith("@@") and path is not None:
+            m = re.search(r"\+(\d+)(?:,(\d+))?", row)
+            start, count = int(m.group(1)), int(m.group(2) or "1")
+            result[path].update(range(start, start + count))
+    return result
+
+
+def scan_diff(diff_args, rev):
+    found = []
+    for path, nums in sorted(added_lines(diff_args).items()):
+        if nums and lang_of(path):
+            found += find_violations(path, git("show", f"{rev}:{path}"), nums)
+    return found
+
+
+def read_text(path):
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        return fh.read()
+
+
+def report(found):
+    for path, ln, lang, text in found:
+        print(f"{path}:{ln}: [{lang}] {text[:80]}")
+
+
+def main(argv):
+    mode = argv[1] if len(argv) > 1 else ""
+    if mode == "staged":
+        found = scan_diff(["--cached"], "")
+    elif mode == "range" and len(argv) == 3:
+        found = scan_diff([f"{argv[2]}...HEAD"], "HEAD")
+    elif mode == "files" and len(argv) > 2:
+        found = [v for p in argv[2:] for v in find_violations(p, read_text(p))]
+    elif mode == "--all":
+        found = [v for p in git("ls-files").splitlines() if lang_of(p) and os.path.isfile(p)
+                 for v in find_violations(p, read_text(p))]
+        counts = {}
+        for _, _, lang, _ in found:
+            counts[lang] = counts.get(lang, 0) + 1
+        report(found)
+        summary = " / ".join(f"{k}: {v} 行" for k, v in sorted(counts.items())) or "なし"
+        print(f"残っている禁止コメント: 合計 {len(found)} 行（{summary}）")
+        return 1 if found else 0
+    else:
+        print("使い方: check-comments.sh staged | range <base> | files <path>... | --all", file=sys.stderr)
+        return 2
+    if found:
+        report(found)
+        print(GUIDE)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
