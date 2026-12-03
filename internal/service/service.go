@@ -131,6 +131,7 @@ func (s *Service) SaveSettings(c config.Config) error {
 	if c.TimeoutSeconds <= 0 {
 		c.TimeoutSeconds = 300
 	}
+	c.Language = config.NormalizeLanguage(c.Language)
 	if c.DailyReportTime != "" {
 		if _, _, err := scheduler.ParseClock(c.DailyReportTime); err != nil {
 			return err

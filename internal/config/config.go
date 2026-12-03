@@ -39,7 +39,21 @@ type Config struct {
 	DailyReportEnabled bool   `json:"dailyReportEnabled"`
 	DailyReportTime    string `json:"dailyReportTime"`
 	// 改善案の自動生成（既定オフ。claude -p を使うためトークンを消費する）。生成までで、適用は人の操作が必須。
-	AutoSuggestEnabled bool `json:"autoSuggestEnabled"`
+	AutoSuggestEnabled bool   `json:"autoSuggestEnabled"`
+	Language           string `json:"language"`
+}
+
+// Languages は画面の表示言語として受け付ける値。空文字は OS の言語に従う。
+var Languages = []string{"", "ja", "en"}
+
+// NormalizeLanguage は未知の表示言語を空文字（OS の言語に従う）にする。
+func NormalizeLanguage(lang string) string {
+	for _, l := range Languages {
+		if l == lang {
+			return lang
+		}
+	}
+	return ""
 }
 
 // Clone はスライスも含めて複製する（共有による data race を避けるため）。
@@ -108,6 +122,7 @@ func Load(dataDir string) (Config, error) {
 	if c.TimeoutSeconds <= 0 {
 		c.TimeoutSeconds = 300
 	}
+	c.Language = NormalizeLanguage(c.Language)
 	return c, nil
 }
 

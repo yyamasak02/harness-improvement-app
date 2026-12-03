@@ -5,11 +5,13 @@ import {Busy, Card, ErrorBox, Loading, LoadingButton} from '../components'
 import DiffView from '../DiffView'
 import {isUnder} from '../paths'
 import {useAsync} from '../hooks'
+import {useI18n} from '../i18n'
 import type {Manifest, Proposal, Target, TargetContent} from '../types'
 
 type Phase = 'select' | 'generating' | 'review' | 'applied'
 
 export default function Improve() {
+  const {t} = useI18n()
   const targets = useAsync(() => api.listTargets(), [])
   const projects = useAsync(() => api.listProjects(), [])
   const auto = useAsync(() => api.autoSuggestion(), [])
@@ -85,76 +87,76 @@ export default function Improve() {
 
   return (
     <div className="space-y-4">
-      <h2 className="text-xl font-bold">CLAUDE.md 改善</h2>
-      <p className="text-sm text-muted">AI の出力は自動では保存されません。差分を確認して「適用」を押したときだけ書き込まれます（適用前に自動でバックアップされます）。</p>
+      <h2 className="text-xl font-bold">{t('improve.title')}</h2>
+      <p className="text-sm text-muted">{t('improve.intro')}</p>
       <ErrorBox message={error || targets.error} />
 
       {auto.data && !autoHidden && phase === 'select' && (
-        <Card title="自動生成された提案があります">
-          <p className="text-sm">設定で有効にした自動生成により、{auto.data.targetPath} の改善案が作られています。まだ何も書き込まれていません。差分を確認して、よければ「適用」を押してください。</p>
+        <Card title={t('improve.autoTitle')}>
+          <p className="text-sm">{t('improve.autoBody', {path: auto.data.targetPath})}</p>
           <div className="mt-3 flex gap-2">
-            <button className="btn btn-primary" onClick={() => openAuto(auto.data as Proposal)}>差分を確認する</button>
-            <LoadingButton className="btn btn-secondary" busy={dismissBusy} onClick={() => void dismissAuto()}>破棄</LoadingButton>
+            <button className="btn btn-primary" onClick={() => openAuto(auto.data as Proposal)}>{t('improve.reviewDiff')}</button>
+            <LoadingButton className="btn btn-secondary" busy={dismissBusy} onClick={() => void dismissAuto()}>{t('common.discard')}</LoadingButton>
           </div>
         </Card>
       )}
 
       {(phase === 'select' || phase === 'generating') && (
-        <Card title="① 対象と条件">
+        <Card title={t('improve.step1')}>
           <div className="grid gap-3 md:grid-cols-2">
-            <label className="text-sm">対象ファイル
-              <select className="mt-1 w-full" value={path} onChange={(e) => void selectTarget(e.target.value)} aria-label="対象ファイル" disabled={phase === 'generating'}>
-                <option value="">選択してください</option>
-                {targets.data?.map((t) => <option key={t.path} value={t.path}>{t.label}（{t.path}）{t.exists ? '' : ' ※未作成'}</option>)}
+            <label className="text-sm">{t('improve.targetFile')}
+              <select className="mt-1 w-full" value={path} onChange={(e) => void selectTarget(e.target.value)} aria-label={t('improve.targetFile')} disabled={phase === 'generating'}>
+                <option value="">{t('improve.choose')}</option>
+                {targets.data?.map((tg) => <option key={tg.path} value={tg.path}>{t('improve.targetOption', {label: tg.label, path: tg.path})}{tg.exists ? '' : t('improve.notCreated')}</option>)}
               </select>
             </label>
-            <label className="text-sm">対象期間
-              <select className="mt-1 w-full" value={days} onChange={(e) => setDays(Number(e.target.value))} aria-label="対象期間" disabled={phase === 'generating'}>
-                {[7, 30, 90].map((d) => <option key={d} value={d}>直近 {d} 日</option>)}
+            <label className="text-sm">{t('improve.targetPeriod')}
+              <select className="mt-1 w-full" value={days} onChange={(e) => setDays(Number(e.target.value))} aria-label={t('improve.targetPeriod')} disabled={phase === 'generating'}>
+                {[7, 30, 90].map((d) => <option key={d} value={d}>{t('common.lastDays', {n: d})}</option>)}
               </select>
             </label>
           </div>
-          <label className="mt-3 block text-sm">追加指示（任意）
-            <textarea className="mt-1 w-full" rows={3} value={instruction} onChange={(e) => setInstruction(e.target.value)} aria-label="追加指示" disabled={phase === 'generating'} />
+          <label className="mt-3 block text-sm">{t('common.instruction')}
+            <textarea className="mt-1 w-full" rows={3} value={instruction} onChange={(e) => setInstruction(e.target.value)} aria-label={t('common.instructionAria')} disabled={phase === 'generating'} />
           </label>
-          {current && <p className="mt-2 text-xs text-muted">現在の内容：{current.content.split('\n').length} 行</p>}
+          {current && <p className="mt-2 text-xs text-muted">{t('improve.currentLines', {n: current.content.split('\n').length})}</p>}
           <div className="mt-3 flex gap-2">
-            <LoadingButton className="btn btn-secondary" busy={digestBusy} busyLabel="digest を作成中…" disabled={!path || phase === 'generating'} onClick={() => void previewDigest()}>② digest をプレビュー</LoadingButton>
-            <LoadingButton className="btn btn-primary" busy={phase === 'generating'} busyLabel="生成中…" disabled={!path || digestBusy} onClick={() => void generate()}>④ 改善案を生成</LoadingButton>
-            {phase === 'generating' && <button className="btn btn-danger-outline" onClick={() => void api.cancelGeneration()}>キャンセル</button>}
+            <LoadingButton className="btn btn-secondary" busy={digestBusy} busyLabel={t('improve.digestBusy')} disabled={!path || phase === 'generating'} onClick={() => void previewDigest()}>{t('improve.previewDigest')}</LoadingButton>
+            <LoadingButton className="btn btn-primary" busy={phase === 'generating'} busyLabel={t('common.generating')} disabled={!path || digestBusy} onClick={() => void generate()}>{t('improve.generate')}</LoadingButton>
+            {phase === 'generating' && <button className="btn btn-danger-outline" onClick={() => void api.cancelGeneration()}>{t('common.cancel')}</button>}
           </div>
-          {phase === 'generating' && <Busy label="生成中…（claude を実行しています）" />}
+          {phase === 'generating' && <Busy label={t('common.generatingClaude')} />}
         </Card>
       )}
 
       {digest && (phase === 'select' || phase === 'generating') && (
-        <Card title="③ digest プレビュー（マスク済み・AI に渡す内容）">
+        <Card title={t('improve.digestTitle')}>
           <pre className="max-h-80 overflow-auto whitespace-pre-wrap text-xs" data-testid="digest">{digest}</pre>
         </Card>
       )}
 
       {phase === 'review' && proposal && (
         <>
-          <Card title="変更理由">
-            {proposal.rationale ? <div className="prose prose-sm max-w-none text-sm"><Markdown>{proposal.rationale}</Markdown></div> : <p className="text-sm text-muted">理由は出力されませんでした。</p>}
+          <Card title={t('improve.rationale')}>
+            {proposal.rationale ? <div className="prose prose-sm max-w-none text-sm"><Markdown>{proposal.rationale}</Markdown></div> : <p className="text-sm text-muted">{t('common.noRationale')}</p>}
           </Card>
-          <Card title="⑤ 差分（右側は編集できます）">
+          <Card title={t('improve.diffTitle')}>
             <DiffView original={proposal.original} proposed={edited} editing={editing} onChange={setEdited} />
             <div className="mt-3 flex gap-2">
-              <button className="btn btn-secondary" onClick={() => setEditing((v) => !v)}>{editing ? '編集を終えて差分を見る' : '右側を編集'}</button>
-              {edited !== proposal.output && <button className="btn btn-secondary" onClick={() => setEdited(proposal.output)}>AI の出力に戻す</button>}
+              <button className="btn btn-secondary" onClick={() => setEditing((v) => !v)}>{editing ? t('common.finishEdit') : t('common.editRight')}</button>
+              {edited !== proposal.output && <button className="btn btn-secondary" onClick={() => setEdited(proposal.output)}>{t('common.revertAi')}</button>}
               <span className="flex-1" />
-              <button className="btn btn-secondary" disabled={applyBusy} onClick={discard}>破棄</button>
-              <LoadingButton className="btn btn-primary" busy={applyBusy} busyLabel="適用中…" disabled={edited === proposal.original} onClick={() => void apply()}>適用</LoadingButton>
+              <button className="btn btn-secondary" disabled={applyBusy} onClick={discard}>{t('common.discard')}</button>
+              <LoadingButton className="btn btn-primary" busy={applyBusy} busyLabel={t('common.applying')} disabled={edited === proposal.original} onClick={() => void apply()}>{t('common.apply')}</LoadingButton>
             </div>
           </Card>
         </>
       )}
 
       {phase === 'applied' && applied && (
-        <Card title="適用しました">
-          <p className="text-sm" role="status">{applied.path} に適用しました。バックアップ ID: <code>{applied.id}</code>（「変更履歴」から元に戻せます）</p>
-          <button className="mt-3 btn btn-secondary" onClick={() => void selectTarget(path)}>続けて改善する</button>
+        <Card title={t('common.applied')}>
+          <p className="text-sm" role="status">{t('improve.appliedBody', {path: applied.path})}<code>{applied.id}</code>{t('common.backupSuffix')}</p>
+          <button className="mt-3 btn btn-secondary" onClick={() => void selectTarget(path)}>{t('improve.continue')}</button>
         </Card>
       )}
       {targets.loading && !targets.data && <Loading />}
