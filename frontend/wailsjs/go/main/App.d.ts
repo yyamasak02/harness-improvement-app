@@ -8,6 +8,7 @@ import {targets} from '../models';
 import {collector} from '../models';
 import {config} from '../models';
 import {store} from '../models';
+import {runner} from '../models';
 
 export function ApplyProposal(arg1:string,arg2:string,arg3:string):Promise<applier.Manifest>;
 
@@ -74,3 +75,5 @@ export function Settings():Promise<config.Config>;
 export function SettingsStatus():Promise<service.SettingsStatus>;
 
 export function Version():Promise<string>;
+
+export function WSLStatus():Promise<runner.WSLStatus>;

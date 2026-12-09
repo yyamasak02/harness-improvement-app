@@ -37,7 +37,7 @@ func (o ResolveOptions) exec(name string, args ...string) ([]byte, error) {
 	if o.Exec != nil {
 		return o.Exec(name, args...)
 	}
-	return defaultExec(name, args...)
+	return DefaultExec(name, args...)
 }
 
 func (o ResolveOptions) fixedPaths(home string) []string {
@@ -57,7 +57,8 @@ func defaultFixedPaths(home string) []string {
 	}
 }
 
-func defaultExec(name string, args ...string) ([]byte, error) {
+// DefaultExec は外部コマンドを実行して標準出力を返す（Windows ではコンソール窓を出さない）。
+func DefaultExec(name string, args ...string) ([]byte, error) {
 	cmd := exec.Command(name, args...)
 	hideWindow(cmd)
 	return cmd.Output()

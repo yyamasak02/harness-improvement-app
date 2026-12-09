@@ -13,7 +13,8 @@ export function regexError(p: MaskPattern): string {
 
 export default function Settings() {
   const loaded = useAsync(() => api.settings(), [])
-  const claude = useAsync(() => api.checkClaude(), [loaded.data?.claudePath])
+  const claude = useAsync(() => api.checkClaude(), [loaded.data?.claudePath, loaded.data?.claudeRuntime, loaded.data?.wslDistro])
+  const wsl = useAsync(() => api.wslStatus(), [])
   const suggest = useAsync(() => api.autoSuggestStatus(), [])
   const status = useAsync(() => api.settingsStatus(), [])
   const version = useAsync(() => api.version(), [])
@@ -58,9 +59,27 @@ export default function Settings() {
           </div>
         )}
         {claude.data?.found && <p className="mb-2 text-xs text-success-fg">検出済み: {claude.data.path}</p>}
-        <label className="block text-sm">パス（空欄なら自動検出）
-          <input className="mt-1 w-full" aria-label="claude のパス" value={cfg.claudePath} onChange={(e) => set('claudePath', e.target.value)} />
-        </label>
+        {wsl.data?.windows && (
+          <fieldset className="mb-3 text-sm">
+            <legend>claude の実行場所</legend>
+            <label className="mr-4"><input type="radio" name="claudeRuntime" aria-label="Windows で実行" checked={cfg.claudeRuntime !== 'wsl'} onChange={() => set('claudeRuntime', 'windows')} /> Windows</label>
+            <label><input type="radio" name="claudeRuntime" aria-label="WSL で実行" disabled={!wsl.data.supported} checked={cfg.claudeRuntime === 'wsl'} onChange={() => setCfg({...cfg, claudeRuntime: 'wsl', wslDistro: cfg.wslDistro || wsl.data?.distros[0] || ''})} /> WSL</label>
+            {!wsl.data.supported && <p className="mt-1 text-xs text-muted">WSL は選べません: {wsl.data.reason}</p>}
+            {wsl.data.supported && cfg.claudeRuntime === 'wsl' && (
+              <label className="mt-2 block">ディストロ（WSL 2）
+                <select className="mt-1" aria-label="WSL のディストロ" value={cfg.wslDistro} onChange={(e) => set('wslDistro', e.target.value)}>
+                  {wsl.data.distros.map((d) => <option key={d} value={d}>{d}</option>)}
+                </select>
+              </label>
+            )}
+            <p className="mt-1 text-xs text-muted">WSL を選ぶと、WSL 内にインストールした claude を実行します。対象のハーネス（~/.claude）は Windows 側のままです。</p>
+          </fieldset>
+        )}
+        {!(wsl.data?.windows && cfg.claudeRuntime === 'wsl') && (
+          <label className="block text-sm">パス（空欄なら自動検出）
+            <input className="mt-1 w-full" aria-label="claude のパス" value={cfg.claudePath} onChange={(e) => set('claudePath', e.target.value)} />
+          </label>
+        )}
         <label className="mt-3 block text-sm">使用モデル（空欄なら既定）
           <input className="mt-1 w-full" aria-label="使用モデル" value={cfg.model} onChange={(e) => set('model', e.target.value)} />
         </label>
