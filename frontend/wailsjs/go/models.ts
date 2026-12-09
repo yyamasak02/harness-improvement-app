@@ -107,6 +107,8 @@ export namespace config {
 	export class Config {
 	    formatVersion: number;
 	    claudePath: string;
+	    claudeRuntime: string;
+	    wslDistro: string;
 	    model: string;
 	    excludedProjects: string[];
 	    correctionPatterns: string[];
@@ -124,6 +126,8 @@ export namespace config {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.formatVersion = source["formatVersion"];
 	        this.claudePath = source["claudePath"];
+	        this.claudeRuntime = source["claudeRuntime"];
+	        this.wslDistro = source["wslDistro"];
 	        this.model = source["model"];
 	        this.excludedProjects = source["excludedProjects"];
 	        this.correctionPatterns = source["correctionPatterns"];
@@ -759,6 +763,29 @@ export namespace service {
 		    }
 		    return a;
 		}
+	}
+
+}
+
+export namespace runner {
+
+	export class WSLStatus {
+	    windows: boolean;
+	    supported: boolean;
+	    distros: string[];
+	    reason: string;
+
+	    static createFrom(source: any = {}) {
+	        return new WSLStatus(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.windows = source["windows"];
+	        this.supported = source["supported"];
+	        this.distros = source["distros"];
+	        this.reason = source["reason"];
+	    }
 	}
 
 }

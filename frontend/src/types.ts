@@ -2,6 +2,8 @@
 export interface MaskPattern { name: string; regex: string }
 export interface Config {
   claudePath: string
+  claudeRuntime: string
+  wslDistro: string
   model: string
   excludedProjects: string[]
   correctionPatterns: string[]
@@ -69,5 +71,6 @@ export interface Manifest {
   oldHash: string; newHash: string; rollbackOf?: string
 }
 export interface BackupEntry extends Manifest { before: string; after: string }
+export interface WSLStatus { windows: boolean; supported: boolean; distros: string[]; reason: string }
 export interface ClaudeStatus { found: boolean; path: string; error: string }
 export interface IndexStats { Scanned: number; Ingested: number; Skipped: number; Removed: number; BrokenLines: number }

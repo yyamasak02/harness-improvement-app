@@ -129,6 +129,7 @@ CREATE VIRTUAL TABLE messages_fts USING fts5(text, content='messages', content_r
    - `<データディレクトリ>/backups/<timestamp>-<hash>/` に元ファイルと `manifest.json`（元パス、ハッシュ、日時、操作）を保存する。
    - 同じディレクトリに temp ファイルを書き、fsync → `os.Rename`。
    - 書き込みを許可するのは、targets が発見したパスと `~/.claude/skills/` 配下だけ（許可リスト方式）。
+   - Windows 版では設定で claude の実行場所を WSL に切り替えられる（`claudeRuntime` / `wslDistro`）。`wsl.exe -d <ディストロ> --cd <ジョブディレクトリの /mnt/<drive>/… パス> -- claude -p … --allowedTools Read,Write --output-format json` で実行し、許可ツールは `Read,Write` のみ・cwd はジョブディレクトリのまま。ドライブ文字付きでないパス（UNC など）は拒否する。ディストロは `wsl.exe -l -v` の WSL 2 のみ。対象のハーネス（`~/.claude`）は Windows 側のまま（WSL 側を対象にするのは #224）。
 3. ロールバックも applier 経由で行い、ロールバック自体もバックアップを取る。
 4. masking：`sk-ant-…`、`AKIA[0-9A-Z]{16}`、`ghp_` / `github_pat_`、`xox[baprs]-`、`Bearer …`、PEM 秘密鍵、メールアドレス、`(password|secret|token|api_key)\s*[:=]\s*\S+`（引用符つきの値は空白・エスケープ引用符を含めて全体）、引数形式の秘密（`--token 値`・`--api-key=値`・`--auth-token 値` のような接頭辞付きも。`--token-limit` など別語は対象外）を `[MASKED:<種別>]` に置き換える。ユーザーが追加パターンを設定できる。
 
