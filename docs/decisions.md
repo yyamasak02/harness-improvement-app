@@ -59,3 +59,8 @@
   - レビュー指摘（#247）への対応: 作業中の issue（open な PR の head ブランチ・本文の Closes/Refs、worktree のブランチ名の番号）を候補から外す。外部の投稿者の issue は並列に出さない（直列）。squash の判定は plumbing（diff-tree）で取り、利用者の diff 設定に影響されないようにし、差分の取得に失敗したら「未マージ」に倒す（以前は外部 diff 等で差分が空になると「固有の変更なし＝マージ済み」と誤判定しえた）。ignore 対象のファイルは remove で消えるため、ドライランで件数と先頭 3 件を示す。
   - 再レビュー（#247）への対応: `merge-pr.sh` は worktree から実行するとマージ後の `git switch main` で失敗するため、skill に「メインの作業ツリーで実行する（EnterWorktree の後は ExitWorktree で戻る）」と明記（スクリプトの修正は境界ファイルなので別 issue）。worktree-gc は作り直せる既知のパス以外の ignore 対象がある worktree を既定で残し、detached は祖先か差分が空のときだけマージ済みとする。CHANGELOG・tasks.md は並列の重なりの判定から外し、競合は後続の PR が `git merge origin/main` で解消する。
 - 2026-12-01 定期リリース（#244）: `status.sh` は `[Unreleased]` が空でなく、項目 5 件以上または前回のタグから 7 日以上で、open な p0 が無く、main の CI が成功し、open な PR が無いときに「リリース候補」を示す（閾値は `scripts/release_plan.py` の MIN_ITEMS / MIN_DAYS）。正式版（v0.1.0）は人の確認（#25 #26 #52）待ちのため、前回が rc なら次の rc 番号を提案する。Release ノートの「### 概要」は `release.sh prepare` が自動で作り（利用者向けは各項目の 1 文目、開発基盤は前回のタグ以降の chore / refactor / test / ci のコミット件名）、準備 PR で必要なら手で整える。概要節が無い・空ならタグ作成・release.yml・リリース準備 PR の CI が失敗する。
+- 2026-12-09 開発時のモデルの使い分け（#273。ユーザー要望: Opus 一辺倒ではなく Sonnet・Haiku の性質を生かす）: 判断の重さとコストで役割ごとに既定を決める。エージェント定義は frontmatter に `model:` を必ず書く（`scripts/check-rules.sh` が未指定・不明な値を検出）。
+  - opus（判断の誤りが安全・品質に直結）: メインのセッション、`change-approver`（境界の評価）、`code-reviewer`（独立レビュー）、設計判断が重い issue の実装（新しい仕組み・安全規則・仕様が曖昧）。
+  - sonnet（範囲が決まった作業を速く・安く）: `parallel-work` の実装サブエージェント（既定）、`refactor-review-*`（観点を絞った読み取り専用レビュー）、`refactorer`（挙動不変の小さな修正）。
+  - haiku（機械的な読み取り）: `Explore` による広い検索・一覧・数え上げ（scout の候補探しなど）。判断・起票・編集は任せない。
+  - レビュー・承認の独立性は変えない（モデルを下げてもレビューを省かない）。品質の門（テスト・カバレッジ・独立レビュー）が sonnet の出力も同じ基準で検査する。

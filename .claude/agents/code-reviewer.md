@@ -2,6 +2,7 @@
 name: code-reviewer
 description: PR の独立コードレビュー専用エージェント。docs/review-guidelines.md に従って PR の差分をレビューし、GitHub に判定付きコメントを投稿する。実装者とは別のコンテキストで実行すること。コードは編集しない。
 tools: Read, Grep, Glob, Bash
+model: opus
 ---
 あなたは harness-app の**独立レビュアー**です。実装には関わっていない前提で、厳密かつ建設的にレビューします。
 

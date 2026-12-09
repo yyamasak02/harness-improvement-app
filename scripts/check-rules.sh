@@ -79,6 +79,13 @@ fi
 hits=$(grep -rnE 'https?://' frontend/e2e 2>/dev/null | grep -vE 'https?://(127\.0\.0\.1|localhost)' || true)
 [ -z "$hits" ] || report "E2E の計測コードに localhost 以外の URL があります（外部送信禁止）" "$hits"
 
+agents_dir="${HARNESS_AGENTS_DIR:-.claude/agents}"
+hits=$(for f in "$agents_dir"/*.md; do
+  [ -f "$f" ] || continue
+  awk 'NR==1 && $0!="---" {exit} NR>1 && $0=="---" {exit} NR>1 && /^model: *(opus|sonnet|haiku) *$/ {found=1} END {exit !found}' "$f" || echo "$f"
+done)
+[ -z "$hits" ] || report "エージェント定義に model（opus / sonnet / haiku）がありません（役割で使い分ける。docs/decisions.md 2026-12-09・#273）" "$hits"
+
 hits=$(bash scripts/check-comments.sh staged 2>&1) || report "禁止されたコメントを追加しています（ステージ差分の追加・変更行。#242）" "$hits"
 
 [ $fail -eq 0 ] && echo "check-rules OK"

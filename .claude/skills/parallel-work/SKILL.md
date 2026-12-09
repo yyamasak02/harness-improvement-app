@@ -13,7 +13,7 @@ description: 独立した複数の issue を、git worktree とサブエージ�
 - 同時に走らせるのは**最大 3 本**。
 
 ## 2. 実装を分担する
-- 各 issue につき Agent ツールで `subagent_type: "general-purpose"`・`isolation: "worktree"`・`run_in_background: true` を指定して起動する（ブランチと作業ディレクトリが独立する）。
+- 各 issue につき Agent ツールで `subagent_type: "general-purpose"`・`model: "sonnet"`・`isolation: "worktree"`・`run_in_background: true` を指定して起動する（ブランチと作業ディレクトリが独立する）。設計判断が重い issue（新しい仕組み・安全規則に関わる・仕様が曖昧）は `model: "opus"` にする（モデルの使い分けは `docs/decisions.md` 2026-12-09）。
 - プロンプトは「issue #N を `implement-task` skill に従って PR 作成（`scripts/ship.sh`）まで進める。マージとレビューはしない。報告は PR 番号と検証結果のみ」とし、**issue 番号以外の文脈（意図の説明）は渡さない**（issue 本文が正）。
 - 親（自分）は完了通知を待つ間、別の作業か次の候補の確認に進む。完了通知が来るまで結果を推測しない。
 
