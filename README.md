@@ -60,7 +60,7 @@ Windows は、Wails の前提（WebView2 など）を満たした環境で `wail
 1. [Releases](../../releases) から `harness-app-amd64-installer.exe`（インストーラ）をダウンロードして実行します。WebView2 ランタイムが無ければ自動で案内されます。
 2. **本アプリは署名していません。** 初回は SmartScreen が「Windows によって PC が保護されました」と表示します。**「詳細情報」→「実行」** を選んでください。
 3. [Claude Code](https://claude.com/claude-code) をインストールしておきます。自動検出されない場合は「設定」でフルパスを指定してください（PowerShell で `where.exe claude` を実行すると分かります。`claude.exe` を指定してください）。
-   - Claude Code を **WSL の中にだけ** 入れている場合は、「設定」の「claude の実行場所」で **WSL** とディストロ（WSL 2）を選ぶと、`wsl.exe` 経由で WSL 内の `claude` を実行します（`wsl.exe` や WSL 2 のディストロが無いと選べず、理由が表示されます）。読み取る・書き込む対象のハーネス（`~/.claude`）は Windows 側のままです。
+   - Claude Code を **WSL の中にだけ** 入れている場合は、「設定」の「claude の実行場所」で **WSL** とディストロ（WSL 2）を選ぶと、`wsl.exe` 経由で WSL 内の `claude` を実行します（`wsl.exe` や WSL 2 のディストロが無いと選べず、理由が表示されます）。読み取る・書き込む対象のハーネス（`~/.claude`）は Windows 側のままです。`wsl.exe` から起動する `claude` はログインシェルを通らないため、WSL 内で `claude` が PATH に入っていないと「見つからない」になります（その場合は `/usr/local/bin` などへ `claude` を置くか PATH を通してください）。
 
 ### Linux / WSL（WSLg）
 

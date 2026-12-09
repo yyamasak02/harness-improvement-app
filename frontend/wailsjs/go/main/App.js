@@ -26,10 +26,6 @@ export function CancelGeneration() {
   return window['go']['main']['App']['CancelGeneration']();
 }
 
-export function WSLStatus() {
-  return window['go']['main']['App']['WSLStatus']();
-}
-
 export function CheckClaude() {
   return window['go']['main']['App']['CheckClaude']();
 }
@@ -136,4 +132,8 @@ export function SettingsStatus() {
 
 export function Version() {
   return window['go']['main']['App']['Version']();
+}
+
+export function WSLStatus() {
+  return window['go']['main']['App']['WSLStatus']();
 }

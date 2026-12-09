@@ -75,7 +75,7 @@ export default function Settings() {
             <p className="mt-1 text-xs text-muted">WSL を選ぶと、WSL 内にインストールした claude を実行します。対象のハーネス（~/.claude）は Windows 側のままです。</p>
           </fieldset>
         )}
-        {cfg.claudeRuntime !== 'wsl' && (
+        {!(wsl.data?.windows && cfg.claudeRuntime === 'wsl') && (
           <label className="block text-sm">パス（空欄なら自動検出）
             <input className="mt-1 w-full" aria-label="claude のパス" value={cfg.claudePath} onChange={(e) => set('claudePath', e.target.value)} />
           </label>

@@ -132,3 +132,11 @@ test('Windows で複数ディストロから選んで保存できる', async () 
   expect(screen.getByLabelText('claude のパス')).toBeInTheDocument()
   vi.restoreAllMocks()
 })
+
+test('Windows 以外で設定に WSL が残っていても claude のパス欄を出して直せる', async () => {
+  const cur = await api.settings()
+  vi.spyOn(api, 'settings').mockResolvedValue({...cur, claudeRuntime: 'wsl', wslDistro: 'Ubuntu'})
+  render(<Settings />)
+  expect(await screen.findByLabelText('claude のパス')).toBeInTheDocument()
+  vi.restoreAllMocks()
+})

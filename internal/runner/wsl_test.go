@@ -52,7 +52,7 @@ func TestToWSLPath(t *testing.T) {
 func TestWSLCommand(t *testing.T) {
 	t.Parallel()
 	got := WSLCommand("Ubuntu", "/mnt/c/a b", buildArgs("p", "m1"))
-	want := []string{"-d", "Ubuntu", "--cd", "/mnt/c/a b", "--", "claude", "-p", "p", "--allowedTools", "Read,Write", "--output-format", "json", "--model", "m1"}
+	want := []string{"-d", "Ubuntu", "--cd", "/mnt/c/a b", "--exec", "claude", "-p", "p", "--allowedTools", "Read,Write", "--output-format", "json", "--model", "m1"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %q want %q", got, want)
 	}
@@ -120,7 +120,7 @@ func TestRunViaWSL(t *testing.T) {
 	}
 	b, _ := os.ReadFile(argsFile)
 	joined := strings.ReplaceAll(strings.ReplaceAll(string(b), "\r\n", " "), "\n", " ")
-	want := "arg=-d arg=Ubuntu arg=--cd arg=/mnt/c/job/" + res.JobID + " arg=-- arg=claude arg=-p"
+	want := "arg=-d arg=Ubuntu arg=--cd arg=/mnt/c/job/" + res.JobID + " arg=--exec arg=claude arg=-p"
 	if !strings.Contains(joined, want) || !strings.Contains(joined, "arg=--allowedTools arg=Read,Write") {
 		t.Fatalf("引数: %q", joined)
 	}
@@ -132,5 +132,66 @@ func TestRunViaWSLRejectsUnconvertiblePath(t *testing.T) {
 	_, err := r.Run(context.Background(), Input{Digest: "d", TargetKind: "global"})
 	if !errors.Is(err, ErrWSLPath) {
 		t.Fatalf("got %v", err)
+	}
+}
+
+func TestWSLCommandKeepsArgsAsArgv(t *testing.T) {
+	t.Parallel()
+	got := WSLCommand("Ubuntu", "/mnt/c/x", buildArgs("p", "m1"))
+	if got[4] != "--exec" || got[5] != "claude" {
+		t.Fatalf("--exec で claude を直接起動する: %q", got)
+	}
+	n := 0
+	for i, a := range got {
+		if a == "--allowedTools" {
+			n++
+			if got[i+1] != "Read,Write" {
+				t.Fatalf("許可ツール: %q", got[i+1])
+			}
+		}
+	}
+	if n != 1 {
+		t.Fatalf("--allowedTools は 1 つだけ: %q", got)
+	}
+}
+
+func TestValidateModel(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		model string
+		ok    bool
+	}{
+		{"", true},
+		{"sonnet", true},
+		{"claude-sonnet-4-5", true},
+		{"opus[1m]", true},
+		{"us.anthropic.claude:v1", true},
+		{"x --allowedTools Bash", false},
+		{"$(id)", false},
+		{"a;b", false},
+		{"a`b`", false},
+		{"a|b", false},
+		{"a\nb", false},
+		{"モデル", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.model, func(t *testing.T) {
+			t.Parallel()
+			err := ValidateModel(tt.model)
+			if (err == nil) != tt.ok || (err != nil && !errors.Is(err, ErrInvalidModel)) {
+				t.Fatalf("%q: %v", tt.model, err)
+			}
+		})
+	}
+}
+
+func TestRunRejectsInvalidModel(t *testing.T) {
+	t.Parallel()
+	for _, distro := range []string{"", "Ubuntu"} {
+		r := &Runner{ClaudePath: fake(t), WorkDir: t.TempDir(), Model: "x --allowedTools Bash", Timeout: 5 * time.Second, WSLDistro: distro,
+			ToWSLPath: func(p string) (string, error) { return "/mnt/c/j", nil }}
+		if _, err := r.Run(context.Background(), Input{Digest: "d", TargetKind: "global"}); !errors.Is(err, ErrInvalidModel) {
+			t.Fatalf("distro=%q: %v", distro, err)
+		}
 	}
 }

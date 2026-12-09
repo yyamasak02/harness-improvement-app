@@ -3,6 +3,7 @@ package runner
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"unicode/utf16"
 )
@@ -34,8 +35,9 @@ func ToWSLPath(p string) (string, error) {
 func isASCIILetter(b byte) bool { return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') }
 
 // WSLCommand は wsl.exe 経由で claude を実行する引数を組み立てる（wslDir は WSL 側のジョブディレクトリ）。
+// --exec で WSL の既定シェルを通さず、各引数を argv のまま渡す。
 func WSLCommand(distro, wslDir string, claudeArgs []string) []string {
-	args := []string{"-d", distro, "--cd", wslDir, "--", "claude"}
+	args := []string{"-d", distro, "--cd", wslDir, "--exec", "claude"}
 	return append(args, claudeArgs...)
 }
 
@@ -107,4 +109,17 @@ func parseWSLList(s string) (v2 []string, total int) {
 		}
 	}
 	return v2, total
+}
+
+// ErrInvalidModel は使用モデルの設定値に許可されない文字が含まれることを示す。
+var ErrInvalidModel = errors.New("使用モデルに使えない文字が含まれています（英数字と . _ : [ ] - のみ）")
+
+var modelPattern = regexp.MustCompile(`^[A-Za-z0-9._:\[\]-]*$`)
+
+// ValidateModel は使用モデルの設定値が許可された文字だけかを検査する（空は可）。
+func ValidateModel(model string) error {
+	if !modelPattern.MatchString(model) {
+		return ErrInvalidModel
+	}
+	return nil
 }

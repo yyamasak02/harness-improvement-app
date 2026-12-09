@@ -158,6 +158,9 @@ func (r *Runner) execute(ctx context.Context, promptText string, in any) (*Resul
 }
 
 func (r *Runner) command(dir, promptText string) (string, []string, error) {
+	if err := ValidateModel(r.Model); err != nil {
+		return "", nil, err
+	}
 	args := buildArgs(promptText, r.Model)
 	if r.WSLDistro == "" {
 		return r.ClaudePath, args, nil
