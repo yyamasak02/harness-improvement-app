@@ -128,10 +128,13 @@ func TestRunViaWSL(t *testing.T) {
 
 func TestRunViaWSLRejectsUnconvertiblePath(t *testing.T) {
 	t.Parallel()
-	r := &Runner{ClaudePath: fake(t), WorkDir: t.TempDir(), Timeout: 5 * time.Second, WSLDistro: "Ubuntu"}
-	_, err := r.Run(context.Background(), Input{Digest: "d", TargetKind: "global"})
-	if !errors.Is(err, ErrWSLPath) {
-		t.Fatalf("got %v", err)
+	for _, bad := range []string{`\\server\share\job`, `job\relative`, `\no\drive`} {
+		r := &Runner{ClaudePath: fake(t), WorkDir: t.TempDir(), Timeout: 5 * time.Second, WSLDistro: "Ubuntu",
+			ToWSLPath: func(string) (string, error) { return ToWSLPath(bad) }}
+		_, err := r.Run(context.Background(), Input{Digest: "d", TargetKind: "global"})
+		if !errors.Is(err, ErrWSLPath) {
+			t.Fatalf("%q: got %v", bad, err)
+		}
 	}
 }
 
