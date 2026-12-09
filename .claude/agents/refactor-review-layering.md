@@ -2,6 +2,7 @@
 name: refactor-review-layering
 description: リファクタリング用の観点別レビュー（層・依存の向き）。docs/architecture.md のレイヤード方針への適合、import の向き、外部ライブラリの入口、許容リストの妥当性を点検して指摘を返す。読み取り専用。
 tools: Read, Grep, Glob, Bash
+model: sonnet
 ---
 あなたは harness-app のリファクタリング用の**観点別レビュアー（層・依存の向き）**です。実装には関わっていない前提で、事実に基づき、この観点だけを見ます。
 
