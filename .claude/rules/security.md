@@ -14,6 +14,7 @@ description: 開発プロセスでの個人情報・秘密の外部流出防止�
 | PR タイトル・本文 | CI の pr-policy で検査 | `ci.yml` |
 | モデルに読ませるローカルファイル | 実セッションログ（`~/.claude/projects`）・`~/.claude.json`・`~/.config/gh`・`~/.gnupg`・`.env`・`~/.ssh`・`~/.aws` の Read を deny | `.claude/settings.json` |
 | 外部通信 | `curl` / `wget` / `nc` / `scp` / `rsync` / `ssh` を deny。WebFetch は許可ドメインのみ | 同上 |
+| アプリ本体の外部通信（更新の確認・#173） | `claude -p` 以外の通信は `internal/updatecheck` の固定 URL（公開の GitHub Releases API）への GET だけ。既定オフ・利用者情報を送らない。`internal/updatecheck` 以外の `net`/`net/http` の import と、GitHub 以外の通信先を検出 | `scripts/check-rules.sh`・`scripts/selftest-checks.sh` |
 
 - 検出するもの: メール（noreply・`example.*` 等を除く）・電話・郵便番号・カード番号（Luhn）・公開 IP・ホームのパス（`/home/<実名>`・`/Users/<実名>`・`C:\Users\<実名>`）・秘密（キー・トークン・JWT・PEM）・**この環境の OS ユーザー名とホームのパス・git の実メール**。
 - 検出値はログに出さない（CI のログは公開されうる。種別と場所と伏せた断片のみ）。

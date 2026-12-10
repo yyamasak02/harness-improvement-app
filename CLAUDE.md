@@ -1,7 +1,7 @@
 # harness-app
 
 Claude Code のハーネス（CLAUDE.md・rules・メモリ・skills）を、`~/.claude` のセッションログから継続改善する **ローカル完結デスクトップアプリ**（Wails v2 / Go / React+TS）。
-外部通信は `claude -p` の実行時のみ。外部共有機能は持たない。
+外部通信は `claude -p` の実行時と、利用者が有効にした更新の確認（公開の Releases 情報の取得のみ・#173）だけ。外部共有機能は持たない。
 
 - 仕様: `docs/spec.md`、タスク: `docs/tasks.md`（常時ロードしない。実装・仕様確認の必要時に Read する）
 - 詳細ルール: `.claude/rules/`（safety / security / go / frontend / git-workflow / issues-labels / quality / session / release）、レビュー基準は `docs/review-guidelines.md`

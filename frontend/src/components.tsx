@@ -1,4 +1,7 @@
+import {useEffect, useState} from 'react'
 import type {ButtonHTMLAttributes, ReactNode} from 'react'
+import {api} from './api'
+import type {Release, UpdateStatus} from './types'
 
 export function Card({title, children}: {title?: string; children: ReactNode}) {
   return (
@@ -98,4 +101,23 @@ export const fmt = (n: number) => n.toLocaleString('ja-JP')
 
 export function shortProject(p: string): string {
   return p.replace(/^-/, '').replace(/-/g, '/')
+}
+
+export function UpdateBanner() {
+  const [latest, setLatest] = useState<Release | null>(null)
+  const [hidden, setHidden] = useState(false)
+  useEffect(() => {
+    let alive = true
+    api.updateStatus().then((s) => { if (alive) setLatest((cur) => cur ?? s.latest) }).catch(() => undefined)
+    const off = api.onEvent('update:available', (p) => { if (alive) setLatest((p as UpdateStatus).latest) })
+    return () => { alive = false; off() }
+  }, [])
+  if (!latest || hidden) return null
+  return (
+    <div role="status" className="mb-4 flex flex-wrap items-center gap-2 alert alert-success">
+      <span className="min-w-0 flex-1 break-words">新しいバージョン（{latest.version}）があります。Release ページからダウンロードし、README の「更新の方法」に従って更新してください（自動では更新しません）。</span>
+      <button className="btn btn-primary" onClick={() => void api.openUpdatePage().catch(() => undefined)}>Release ページを開く</button>
+      <button className="btn btn-secondary" onClick={() => setHidden(true)}>閉じる</button>
+    </div>
+  )
 }

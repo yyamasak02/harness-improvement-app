@@ -45,7 +45,7 @@
 | L5 エントリ | `.`（main・app.go） | Wails バインディング（引数の受け渡し・DTO 変換）、ホーム等の解決と注入、`service` の組み立て | ロジック。`service` 以外の import |
 | L4 ユースケース | `service` | 処理の順序づけ・トランザクション境界。インフラはインターフェース越しに使う | UI/Wails 依存、ファイル・プロセスの直接操作 |
 | L3 加工 | `digest` | インフラの結果から digest を組み立てる処理（masking を必ず通す） | 書き込み |
-| L2 インフラ | `store` `config` `applier` `collector` `runner` | 外部（DB・ファイル・FS 監視・claude プロセス）への出入口。パス・時刻・実行ファイルは注入 | 他のインフラへの依存、上位層への依存 |
+| L2 インフラ | `store` `config` `applier` `collector` `runner` `updatecheck` | 外部（DB・ファイル・FS 監視・claude プロセス・更新の確認の HTTP）への出入口。パス・時刻・実行ファイルは注入 | 他のインフラへの依存、上位層への依存 |
 | L1 基盤 | `fsutil` `osutil` `masking` `memory` `launchd` `scheduler` `skills` `extensions` `targets` `logmodel` | 純粋なロジック・小さな OS 依存のユーティリティ | プロジェクト内の他パッケージへの依存 |
 | 対象外 | `testutil` `testutil/fakeclaude` `archtest` | テスト補助・検査 | 本番コードからの import |
 

@@ -30,6 +30,10 @@ export function CheckClaude() {
   return window['go']['main']['App']['CheckClaude']();
 }
 
+export function CheckForUpdate() {
+  return window['go']['main']['App']['CheckForUpdate']();
+}
+
 export function DismissAutoSuggestion() {
   return window['go']['main']['App']['DismissAutoSuggestion']();
 }
@@ -94,6 +98,10 @@ export function OpenDataDir() {
   return window['go']['main']['App']['OpenDataDir']();
 }
 
+export function OpenUpdatePage() {
+  return window['go']['main']['App']['OpenUpdatePage']();
+}
+
 export function Overview(arg1) {
   return window['go']['main']['App']['Overview'](arg1);
 }
@@ -128,6 +136,10 @@ export function Settings() {
 
 export function SettingsStatus() {
   return window['go']['main']['App']['SettingsStatus']();
+}
+
+export function UpdateStatus() {
+  return window['go']['main']['App']['UpdateStatus']();
 }
 
 export function Version() {

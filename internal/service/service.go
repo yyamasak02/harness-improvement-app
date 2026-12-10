@@ -30,6 +30,10 @@ type Env struct {
 	// ShellLookup は claude 探索（nil なら既定）。
 	ShellLookup func() string
 	Now         func() time.Time
+	// AppVersion はこのアプリのバージョン（更新の確認で比べる）。
+	AppVersion string
+	// Updates は更新の確認（nil なら公開の Releases 情報に問い合わせる既定）。
+	Updates UpdateChecker
 }
 
 // Service はアプリ本体。
@@ -47,6 +51,8 @@ type Service struct {
 	reportBusy     bool      // 日報の定期生成中（mu で保護）
 	reportFailedAt time.Time // 直近の定期生成の失敗時刻（mu で保護）
 	suggestBusy    bool      // 改善案の自動生成中（mu で保護）
+
+	updateMu sync.Mutex
 }
 
 // New は設定を読み DB を開く。

@@ -34,13 +34,14 @@ func (a *App) startup(ctx context.Context) {
 		a.initErr = err
 		return
 	}
-	svc, err := service.New(service.Env{Home: home, ClaudeDir: filepath.Join(home, ".claude"), DataDir: dataDir})
+	svc, err := service.New(service.Env{Home: home, ClaudeDir: filepath.Join(home, ".claude"), DataDir: dataDir, AppVersion: a.Version()})
 	if err != nil {
 		a.initErr = err
 		return
 	}
 	a.svc = svc
 	go a.indexAndWatch(ctx)
+	go a.autoCheckForUpdate(ctx)
 	go svc.StartReportScheduler(ctx, func(info service.ReportInfo, err error) {
 		if err != nil {
 			wruntime.EventsEmit(ctx, "report:error", err.Error())
@@ -89,6 +90,41 @@ func (a *App) reindexAndSuggest(ctx context.Context) {
 			wruntime.EventsEmit(ctx, "autosuggest:done")
 		}
 	}()
+}
+
+func (a *App) autoCheckForUpdate(ctx context.Context) {
+	if ok, err := a.svc.AutoCheckForUpdate(ctx); err == nil && ok {
+		wruntime.EventsEmit(ctx, "update:available", a.svc.UpdateStatus())
+	}
+}
+
+// UpdateStatus は更新の確認の状態（新しい版があれば latest に入る）。
+func (a *App) UpdateStatus() (service.UpdateStatus, error) {
+	if err := a.ready(); err != nil {
+		return service.UpdateStatus{}, err
+	}
+	return a.svc.UpdateStatus(), nil
+}
+
+// CheckForUpdate は今すぐ更新を確認する（人がボタンを押したときだけ呼ぶ）。
+func (a *App) CheckForUpdate() (service.UpdateStatus, error) {
+	if err := a.ready(); err != nil {
+		return service.UpdateStatus{}, err
+	}
+	return a.svc.CheckForUpdate(a.ctx)
+}
+
+// OpenUpdatePage は案内中の新しい版の Release ページを既定のブラウザで開く（開くのは記録した URL だけ）。
+func (a *App) OpenUpdatePage() error {
+	if err := a.ready(); err != nil {
+		return err
+	}
+	u, err := a.svc.UpdatePageURL()
+	if err != nil {
+		return err
+	}
+	wruntime.BrowserOpenURL(a.ctx, u)
+	return nil
 }
 
 // AutoSuggestStatus は改善案の自動生成の状態。
