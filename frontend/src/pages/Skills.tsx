@@ -4,6 +4,7 @@ import {api} from '../api'
 import {Busy, Card, ErrorBox, LoadingButton} from '../components'
 import DiffView from '../DiffView'
 import {useAsync} from '../hooks'
+import {useI18n} from '../i18n'
 import type {Manifest, SkillProposal} from '../types'
 
 type Phase = 'select' | 'generating' | 'review' | 'applied'
@@ -11,6 +12,7 @@ type Phase = 'select' | 'generating' | 'review' | 'applied'
 const base = (p: string) => p.split(/[\\/]/).pop() ?? p
 
 export default function Skills() {
+  const {t} = useI18n()
   const memories = useAsync(() => api.listMemories(), [])
   const [picked, setPicked] = useState<string[]>([])
   const [name, setName] = useState('')
@@ -48,15 +50,15 @@ export default function Skills() {
 
   return (
     <div className="space-y-4">
-      <h2 className="text-xl font-bold">自己ナレッジ生成</h2>
-      <p className="text-sm text-muted">メモリから skill セット（SKILL.md と knowledge）を AI で生成します。自動では保存されません。差分を確認して「適用」を押したときだけ <code>~/.claude/skills/&lt;名前&gt;/</code> に書き込まれます（適用前に自動でバックアップされます）。</p>
+      <h2 className="text-xl font-bold">{t('skills.title')}</h2>
+      <p className="text-sm text-muted">{t('skills.introBefore')}<code>{t('skills.introPath')}</code>{t('skills.introAfter')}</p>
       <ErrorBox message={error || memories.error} />
 
       {(phase === 'select' || phase === 'generating') && (
-        <Card title="① メモリと条件">
+        <Card title={t('skills.step1')}>
           <fieldset disabled={phase === 'generating'}>
-            <legend className="mb-1 text-sm">元にするメモリ（複数選択可）</legend>
-            <ul className="max-h-48 space-y-1 overflow-auto" aria-label="メモリ選択">
+            <legend className="mb-1 text-sm">{t('skills.sourceMemories')}</legend>
+            <ul className="max-h-48 space-y-1 overflow-auto" aria-label={t('skills.memorySelect')}>
               {memories.data?.map((m) => (
                 <li key={m.target.path}>
                   <label className="text-sm">
@@ -65,58 +67,58 @@ export default function Skills() {
                   </label>
                 </li>
               ))}
-              {memories.data?.length === 0 && <li className="text-sm text-muted">メモリはまだありません。</li>}
+              {memories.data?.length === 0 && <li className="text-sm text-muted">{t('common.noMemories')}</li>}
             </ul>
             <div className="mt-3 grid gap-3 md:grid-cols-2">
-              <label className="text-sm">skill 名（小文字・数字・ハイフン）
-                <input className="mt-1 w-full" value={name} onChange={(e) => setName(e.target.value)} aria-label="skill 名" />
+              <label className="text-sm">{t('skills.nameLabel')}
+                <input className="mt-1 w-full" value={name} onChange={(e) => setName(e.target.value)} aria-label={t('skills.nameAria')} />
               </label>
-              <label className="text-sm">セッション digest の併用
-                <select className="mt-1 w-full" value={days} onChange={(e) => setDays(Number(e.target.value))} aria-label="digest の期間">
-                  <option value={0}>使わない</option>
-                  {[7, 30, 90].map((d) => <option key={d} value={d}>直近 {d} 日</option>)}
+              <label className="text-sm">{t('skills.digestUse')}
+                <select className="mt-1 w-full" value={days} onChange={(e) => setDays(Number(e.target.value))} aria-label={t('skills.digestPeriod')}>
+                  <option value={0}>{t('skills.notUse')}</option>
+                  {[7, 30, 90].map((d) => <option key={d} value={d}>{t('common.lastDays', {n: d})}</option>)}
                 </select>
               </label>
             </div>
-            <label className="mt-3 block text-sm">追加指示（任意）
-              <textarea className="mt-1 w-full" rows={3} value={instruction} onChange={(e) => setInstruction(e.target.value)} aria-label="追加指示" />
+            <label className="mt-3 block text-sm">{t('common.instruction')}
+              <textarea className="mt-1 w-full" rows={3} value={instruction} onChange={(e) => setInstruction(e.target.value)} aria-label={t('common.instructionAria')} />
             </label>
           </fieldset>
           <div className="mt-3 flex gap-2">
-            <LoadingButton className="btn btn-primary" busy={phase === 'generating'} busyLabel="生成中…" disabled={!name || picked.length === 0} onClick={() => void generate()}>生成</LoadingButton>
-            {phase === 'generating' && <button className="btn btn-danger-outline" onClick={() => void api.cancelGeneration()}>キャンセル</button>}
+            <LoadingButton className="btn btn-primary" busy={phase === 'generating'} busyLabel={t('common.generating')} disabled={!name || picked.length === 0} onClick={() => void generate()}>{t('skills.generate')}</LoadingButton>
+            {phase === 'generating' && <button className="btn btn-danger-outline" onClick={() => void api.cancelGeneration()}>{t('common.cancel')}</button>}
           </div>
-          {phase === 'generating' && <Busy label="生成中…（claude を実行しています）" />}
+          {phase === 'generating' && <Busy label={t('common.generatingClaude')} />}
         </Card>
       )}
 
       {phase === 'review' && proposal && (
         <>
-          <Card title="作成理由">
-            {proposal.rationale ? <div className="prose prose-sm max-w-none text-sm"><Markdown>{proposal.rationale}</Markdown></div> : <p className="text-sm text-muted">理由は出力されませんでした。</p>}
+          <Card title={t('skills.rationale')}>
+            {proposal.rationale ? <div className="prose prose-sm max-w-none text-sm"><Markdown>{proposal.rationale}</Markdown></div> : <p className="text-sm text-muted">{t('common.noRationale')}</p>}
           </Card>
-          <p className="break-all text-sm text-muted">適用先: {proposal.dir}</p>
+          <p className="break-all text-sm text-muted">{t('skills.dest', {dir: proposal.dir})}</p>
           {proposal.files.map((f) => (
-            <Card key={f.path} title={`${f.path}${f.original ? '（既存を更新）' : '（新規）'}`}>
+            <Card key={f.path} title={`${f.path}${f.original ? t('skills.updateExisting') : t('skills.newFile')}`}>
               <DiffView original={f.original} proposed={edited[f.path]} editing={editing === f.path} onChange={(v) => setEdited((cur) => ({...cur, [f.path]: v}))} />
               <div className="mt-2 flex gap-2">
-                <button className="btn btn-secondary" onClick={() => setEditing(editing === f.path ? '' : f.path)}>{editing === f.path ? '編集を終えて差分を見る' : '右側を編集'}</button>
-                {edited[f.path] !== f.content && <button className="btn btn-secondary" onClick={() => setEdited((cur) => ({...cur, [f.path]: f.content}))}>AI の出力に戻す</button>}
+                <button className="btn btn-secondary" onClick={() => setEditing(editing === f.path ? '' : f.path)}>{editing === f.path ? t('common.finishEdit') : t('common.editRight')}</button>
+                {edited[f.path] !== f.content && <button className="btn btn-secondary" onClick={() => setEdited((cur) => ({...cur, [f.path]: f.content}))}>{t('common.revertAi')}</button>}
               </div>
             </Card>
           ))}
           <div className="flex gap-2">
             <span className="flex-1" />
-            <button className="btn btn-secondary" disabled={busy} onClick={discard}>破棄</button>
-            <LoadingButton className="btn btn-primary" busy={busy} busyLabel="適用中…" onClick={() => void apply()}>適用</LoadingButton>
+            <button className="btn btn-secondary" disabled={busy} onClick={discard}>{t('common.discard')}</button>
+            <LoadingButton className="btn btn-primary" busy={busy} busyLabel={t('common.applying')} onClick={() => void apply()}>{t('common.apply')}</LoadingButton>
           </div>
         </>
       )}
 
       {phase === 'applied' && (
-        <Card title="適用しました">
-          <p className="text-sm" role="status">{applied.length} ファイルを適用しました。バックアップ ID: <code>{applied.map((m) => m.id).join(', ')}</code>（「変更履歴」から 1 ファイルずつ元に戻せます）</p>
-          <button className="mt-3 btn btn-secondary" onClick={discard}>続けて生成する</button>
+        <Card title={t('common.applied')}>
+          <p className="text-sm" role="status">{t('skills.appliedBody', {n: applied.length})}<code>{applied.map((m) => m.id).join(', ')}</code>{t('skills.appliedSuffix')}</p>
+          <button className="mt-3 btn btn-secondary" onClick={discard}>{t('skills.continue')}</button>
         </Card>
       )}
     </div>

@@ -2,16 +2,20 @@ import {useEffect, useState} from 'react'
 import {api} from '../api'
 import {Busy, Card, ErrorBox, Loading, LoadingButton} from '../components'
 import {useAsync} from '../hooks'
+import {useI18n} from '../i18n'
+import {languageNames, languages} from '../messages'
+import type {MessageKey, Params} from '../messages'
 import type {Config, MaskPattern} from '../types'
 
 const lines = (s: string) => s.split('\n').map((x) => x.trim()).filter(Boolean)
 
 /** 不正な正規表現のメッセージを返す（問題なければ空文字）。 */
-export function regexError(p: MaskPattern): string {
-  try { new RegExp(p.regex); return '' } catch (e) { return e instanceof Error ? e.message : '不正な正規表現' }
+export function regexError(p: MaskPattern, fallback = 'invalid'): string {
+  try { new RegExp(p.regex); return '' } catch (e) { return e instanceof Error ? e.message : fallback }
 }
 
 export default function Settings() {
+  const {t, locale, setLanguage} = useI18n()
   const loaded = useAsync(() => api.settings(), [])
   const claude = useAsync(() => api.checkClaude(), [loaded.data?.claudePath])
   const suggest = useAsync(() => api.autoSuggestStatus(), [])
@@ -19,7 +23,7 @@ export default function Settings() {
   const version = useAsync(() => api.version(), [])
   const [cfg, setCfg] = useState<Config | null>(null)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
+  const [notice, setNotice] = useState<{key: MessageKey; params?: Params} | null>(null)
   const [saving, setSaving] = useState(false)
   const [rebuilding, setRebuilding] = useState(false)
 
@@ -29,109 +33,117 @@ export default function Settings() {
   if (!cfg) return <Loading />
 
   const set = <K extends keyof Config>(k: K, v: Config[K]) => setCfg({...cfg, [k]: v})
-  const badRegex = cfg.maskPatterns.some((p) => regexError(p))
+  const badRegex = cfg.maskPatterns.some((p) => regexError(p, t('settings.invalidRegex')))
 
   async function save() {
-    setError(''); setNotice(''); setSaving(true)
-    try { await api.saveSettings(cfg as Config); setNotice('保存しました'); } catch (e) { setError(e instanceof Error ? e.message : String(e)) } finally { setSaving(false) }
+    setError(''); setNotice(null); setSaving(true)
+    try { await api.saveSettings(cfg as Config); setLanguage((cfg as Config).language); setNotice({key: 'settings.saved'}); } catch (e) { setError(e instanceof Error ? e.message : String(e)) } finally { setSaving(false) }
   }
   async function rebuild() {
-    setError(''); setNotice(''); setRebuilding(true)
+    setError(''); setNotice(null); setRebuilding(true)
     try {
       const s = await api.reindex(true)
-      setNotice(`インデックスを再構築しました（取り込み ${s.Ingested} 件、壊れた行 ${s.BrokenLines}）`)
+      setNotice({key: 'settings.reindexed', params: {ingested: s.Ingested, broken: s.BrokenLines}})
     } catch (e) { setError(e instanceof Error ? e.message : String(e)) } finally { setRebuilding(false) }
   }
 
   return (
     <div className="max-w-3xl space-y-4">
-      <h2 className="text-xl font-bold">設定</h2>
+      <h2 className="text-xl font-bold">{t('settings.title')}</h2>
       {status.data?.newerFormat && <p role="alert" className="alert alert-warning">{status.data.message}</p>}
       <ErrorBox message={error} />
-      {notice && <p role="status" className="alert alert-success">{notice}</p>}
+      {notice && <p role="status" className="alert alert-success">{t(notice.key, notice.params)}</p>}
 
-      <Card title="claude コマンド">
+      <Card title={t('settings.claudeCard')}>
         {claude.data && !claude.data.found && (
           <div role="alert" className="mb-3 alert alert-warning">
-            claude コマンドが見つかりません。Claude Code をインストールするか、下の欄にフルパスを入力して保存してください
-            （例: <code>~/.local/bin/claude</code> や <code>/opt/homebrew/bin/claude</code>。ターミナルで <code>which claude</code> を実行すると分かります）。
+            {t('settings.notFound')}
+            {t('settings.notFoundExample')}<code>~/.local/bin/claude</code>{t('settings.notFoundOr')}<code>/opt/homebrew/bin/claude</code>{t('settings.notFoundRun')}<code>which claude</code>{t('settings.notFoundRunEnd')}
           </div>
         )}
-        {claude.data?.found && <p className="mb-2 text-xs text-success-fg">検出済み: {claude.data.path}</p>}
-        <label className="block text-sm">パス（空欄なら自動検出）
-          <input className="mt-1 w-full" aria-label="claude のパス" value={cfg.claudePath} onChange={(e) => set('claudePath', e.target.value)} />
+        {claude.data?.found && <p className="mb-2 text-xs text-success-fg">{t('settings.detected', {path: claude.data.path})}</p>}
+        <label className="block text-sm">{t('settings.pathLabel')}
+          <input className="mt-1 w-full" aria-label={t('settings.pathAria')} value={cfg.claudePath} onChange={(e) => set('claudePath', e.target.value)} />
         </label>
-        <label className="mt-3 block text-sm">使用モデル（空欄なら既定）
-          <input className="mt-1 w-full" aria-label="使用モデル" value={cfg.model} onChange={(e) => set('model', e.target.value)} />
+        <label className="mt-3 block text-sm">{t('settings.modelLabel')}
+          <input className="mt-1 w-full" aria-label={t('settings.modelAria')} value={cfg.model} onChange={(e) => set('model', e.target.value)} />
         </label>
-        <label className="mt-3 block text-sm">タイムアウト（秒）
-          <input type="number" min={10} className="mt-1 w-32" aria-label="タイムアウト" value={cfg.timeoutSeconds} onChange={(e) => set('timeoutSeconds', Number(e.target.value))} />
-        </label>
-      </Card>
-
-      <Card title="日次振り返り">
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" aria-label="日報を自動生成する" checked={cfg.dailyReportEnabled} onChange={(e) => set('dailyReportEnabled', e.target.checked)} />
-          アプリ起動中、指定時刻に当日の日報を自動生成する
-        </label>
-        <label className="mt-3 block text-sm">生成時刻（HH:MM。空欄なら 21:00）
-          <input className="mt-1 w-32" aria-label="日報の生成時刻" placeholder="21:00" value={cfg.dailyReportTime} onChange={(e) => set('dailyReportTime', e.target.value)} />
+        <label className="mt-3 block text-sm">{t('settings.timeoutLabel')}
+          <input type="number" min={10} className="mt-1 w-32" aria-label={t('settings.timeoutAria')} value={cfg.timeoutSeconds} onChange={(e) => set('timeoutSeconds', Number(e.target.value))} />
         </label>
       </Card>
 
-      <Card title="改善案の自動生成">
+      <Card title={t('settings.languageCard')}>
+        <select aria-label={t('settings.languageAria')} value={cfg.language} onChange={(e) => set('language', e.target.value)}>
+          <option value="">{t('settings.languageAuto')}</option>
+          {languages.map((l) => <option key={l} value={l}>{languageNames[l]}</option>)}
+        </select>
+        <p className="mt-1 text-xs text-muted">{t('settings.languageNote')}</p>
+      </Card>
+
+      <Card title={t('settings.dailyCard')}>
         <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" aria-label="改善案を自動で生成する" checked={cfg.autoSuggestEnabled} onChange={(e) => set('autoSuggestEnabled', e.target.checked)} />
-          セッションの取り込み後に、グローバル CLAUDE.md の改善案を自動で生成する（既定はオフ）
+          <input type="checkbox" aria-label={t('settings.dailyAria')} checked={cfg.dailyReportEnabled} onChange={(e) => set('dailyReportEnabled', e.target.checked)} />
+          {t('settings.dailyText')}
+        </label>
+        <label className="mt-3 block text-sm">{t('settings.dailyTimeLabel')}
+          <input className="mt-1 w-32" aria-label={t('settings.dailyTimeAria')} placeholder="21:00" value={cfg.dailyReportTime} onChange={(e) => set('dailyReportTime', e.target.value)} />
+        </label>
+      </Card>
+
+      <Card title={t('settings.autoCard')}>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" aria-label={t('settings.autoAria')} checked={cfg.autoSuggestEnabled} onChange={(e) => set('autoSuggestEnabled', e.target.checked)} />
+          {t('settings.autoText')}
         </label>
         <p className="mt-1 text-xs text-muted">
-          生成には claude を使うためトークンを消費します。前回の試行から 24 時間以上たち、新しいセッションがあるときだけ実行します（失敗しても 24 時間は再試行しません）。
-          自動で作るのは提案までです。「CLAUDE.md 改善」画面で差分を確認し、「適用」を押したときだけ書き込まれます。
+          {t('settings.autoNote1')}
+          {t('settings.autoNote2')}
         </p>
-        {suggest.data?.running && <Busy label="自動提案を実行中…" />}
-        {suggest.data?.lastAttemptAt && <p className="mt-1 text-xs text-muted">前回の試行: {new Date(suggest.data.lastAttemptAt).toLocaleString('ja-JP')}</p>}
-        {suggest.data?.hasProposal && <p className="mt-1 text-xs text-success-fg">未確認の提案があります（「CLAUDE.md 改善」画面で確認できます）。</p>}
-        <ErrorBox message={suggest.data?.lastError ? `前回の自動生成に失敗しました: ${suggest.data.lastError}` : ''} />
+        {suggest.data?.running && <Busy label={t('settings.autoRunning')} />}
+        {suggest.data?.lastAttemptAt && <p className="mt-1 text-xs text-muted">{t('settings.lastAttempt', {at: new Date(suggest.data.lastAttemptAt).toLocaleString(locale)})}</p>}
+        {suggest.data?.hasProposal && <p className="mt-1 text-xs text-success-fg">{t('settings.hasProposal')}</p>}
+        <ErrorBox message={suggest.data?.lastError ? t('settings.autoFailed', {err: suggest.data.lastError}) : ''} />
       </Card>
 
-      <Card title="取り込み">
-        <label className="block text-sm">除外するプロジェクト（プロジェクトディレクトリ名または cwd。1 行 1 件）
-          <textarea className="mt-1 w-full font-mono text-xs" rows={3} aria-label="除外するプロジェクト" value={cfg.excludedProjects.join('\n')} onChange={(e) => set('excludedProjects', lines(e.target.value))} />
+      <Card title={t('settings.ingestCard')}>
+        <label className="block text-sm">{t('settings.excludedLabel')}
+          <textarea className="mt-1 w-full font-mono text-xs" rows={3} aria-label={t('settings.excludedAria')} value={cfg.excludedProjects.join('\n')} onChange={(e) => set('excludedProjects', lines(e.target.value))} />
         </label>
-        <label className="mt-3 block text-sm">訂正パターン（部分一致・1 行 1 件）
-          <textarea className="mt-1 w-full font-mono text-xs" rows={5} aria-label="訂正パターン" value={cfg.correctionPatterns.join('\n')} onChange={(e) => set('correctionPatterns', lines(e.target.value))} />
+        <label className="mt-3 block text-sm">{t('settings.correctionLabel')}
+          <textarea className="mt-1 w-full font-mono text-xs" rows={5} aria-label={t('settings.correctionAria')} value={cfg.correctionPatterns.join('\n')} onChange={(e) => set('correctionPatterns', lines(e.target.value))} />
         </label>
-        <p className="mt-1 text-xs text-muted">変更後に「インデックスを再構築」を実行すると反映されます。</p>
+        <p className="mt-1 text-xs text-muted">{t('settings.ingestNote')}</p>
       </Card>
 
-      <Card title="マスキングの追加パターン（正規表現）">
+      <Card title={t('settings.maskCard')}>
         <ul className="space-y-2">
           {cfg.maskPatterns.map((p, i) => {
-            const err = regexError(p)
+            const err = regexError(p, t('settings.invalidRegex'))
             return (
               <li key={i} className="flex flex-wrap items-center gap-2">
-                <input className="w-32" aria-label={`パターン名 ${i + 1}`} placeholder="名前" value={p.name}
+                <input className="w-32" aria-label={t('settings.patternNameAria', {n: i + 1})} placeholder={t('settings.patternNamePlaceholder')} value={p.name}
                   onChange={(e) => set('maskPatterns', cfg.maskPatterns.map((x, j) => (j === i ? {...x, name: e.target.value} : x)))} />
-                <input className="flex-1 font-mono text-sm" aria-label={`正規表現 ${i + 1}`} placeholder="正規表現" value={p.regex}
+                <input className="flex-1 font-mono text-sm" aria-label={t('settings.regexAria', {n: i + 1})} placeholder={t('settings.regexPlaceholder')} value={p.regex}
                   onChange={(e) => set('maskPatterns', cfg.maskPatterns.map((x, j) => (j === i ? {...x, regex: e.target.value} : x)))} />
-                <button className="btn btn-secondary" onClick={() => set('maskPatterns', cfg.maskPatterns.filter((_, j) => j !== i))}>削除</button>
-                {err && <span className="w-full text-xs text-danger-fg">正規表現が不正です: {err}</span>}
+                <button className="btn btn-secondary" onClick={() => set('maskPatterns', cfg.maskPatterns.filter((_, j) => j !== i))}>{t('settings.delete')}</button>
+                {err && <span className="w-full text-xs text-danger-fg">{t('settings.regexInvalid', {err})}</span>}
               </li>
             )
           })}
         </ul>
-        <button className="mt-2 btn btn-secondary" onClick={() => set('maskPatterns', [...cfg.maskPatterns, {name: '', regex: ''}])}>パターンを追加</button>
+        <button className="mt-2 btn btn-secondary" onClick={() => set('maskPatterns', [...cfg.maskPatterns, {name: '', regex: ''}])}>{t('settings.addPattern')}</button>
       </Card>
 
-      <Card title="バージョン情報">
-        <p className="text-sm">現在のバージョン: <span data-testid="app-version">{version.data ?? '取得中…'}</span></p>
-        <p className="mt-1 text-xs text-muted">アプリは更新の確認を行いません（通信しません）。新しいバージョンへの更新方法は README の「更新の方法」を参照してください。設定・履歴・バックアップは更新で消えません。</p>
+      <Card title={t('settings.versionCard')}>
+        <p className="text-sm">{t('settings.currentVersion')}<span data-testid="app-version">{version.data ?? t('settings.fetching')}</span></p>
+        <p className="mt-1 text-xs text-muted">{t('settings.versionNote')}</p>
       </Card>
 
       <div className="flex flex-wrap gap-2">
-        <LoadingButton className="btn btn-primary" busy={saving} busyLabel="保存中…" disabled={badRegex || rebuilding} onClick={() => void save()}>保存</LoadingButton>
-        <LoadingButton className="btn btn-secondary" busy={rebuilding} busyLabel="再構築中…" disabled={saving} onClick={() => void rebuild()}>インデックスを再構築</LoadingButton>
-        <button className="btn btn-secondary" onClick={() => void api.openDataDir()}>データディレクトリを開く</button>
+        <LoadingButton className="btn btn-primary" busy={saving} busyLabel={t('settings.saving')} disabled={badRegex || rebuilding} onClick={() => void save()}>{t('settings.save')}</LoadingButton>
+        <LoadingButton className="btn btn-secondary" busy={rebuilding} busyLabel={t('settings.rebuilding')} disabled={saving} onClick={() => void rebuild()}>{t('settings.rebuild')}</LoadingButton>
+        <button className="btn btn-secondary" onClick={() => void api.openDataDir()}>{t('settings.openDataDir')}</button>
       </div>
     </div>
   )

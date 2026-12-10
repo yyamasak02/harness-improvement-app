@@ -69,8 +69,8 @@
 
 | 層 | モジュール | 備考 |
 |---|---|---|
-| 0 | `types` `paths` `diff` | 依存なしの純粋なもの |
-| 1 | `mockApi` | ブラウザ単体用 |
+| 0 | `types` `paths` `diff` `messages` | 依存なしの純粋なもの（`messages` は UI 文言の辞書） |
+| 1 | `mockApi` `i18n` | ブラウザ単体用 / 表示言語の Context と `useI18n`（#68） |
 | 2 | `api` | Wails バインディングの唯一の入口（wailsjs はここだけ） |
 | 3 | `hooks` `components` `DiffView` | 共通部品 |
 | 4 | `pages/*` | 画面。pages 同士は import しない |

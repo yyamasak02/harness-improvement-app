@@ -56,4 +56,4 @@ Claude Code のハーネス（CLAUDE.md・rules・メモリ・skills）を、`~/
 - 初回は `make setup`（pre-commit のフックを 3 ステージ導入）。
 
 ## 規約
-- UI 文言は日本語。コミットメッセージは日本語＋プレフィックス（feat/fix/chore/test/docs）。
+- UI 文言は辞書（`frontend/src/messages.ts`。日本語・英語）を通す。コミットメッセージは日本語＋プレフィックス（feat/fix/chore/test/docs）。

@@ -115,6 +115,7 @@ export namespace config {
 	    dailyReportEnabled: boolean;
 	    dailyReportTime: string;
 	    autoSuggestEnabled: boolean;
+	    language: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new Config(source);
@@ -132,6 +133,7 @@ export namespace config {
 	        this.dailyReportEnabled = source["dailyReportEnabled"];
 	        this.dailyReportTime = source["dailyReportTime"];
 	        this.autoSuggestEnabled = source["autoSuggestEnabled"];
+	        this.language = source["language"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

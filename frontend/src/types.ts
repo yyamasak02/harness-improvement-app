@@ -10,6 +10,7 @@ export interface Config {
   dailyReportEnabled: boolean
   dailyReportTime: string
   autoSuggestEnabled: boolean
+  language: string
   formatVersion?: number
 }
 export interface AutoSuggestStatus {
