@@ -2,11 +2,15 @@
 # 品質ゲート自体のテスト: 違反を意図的に作り、check-rules / check-tests-changed / check-commit-msg が検出できることを確認する。
 set -uo pipefail
 cd "$(dirname "$0")/.."
-tmp=$(mktemp -d); trap 'rm -rf "$tmp"; rm -f internal/zz_violation.go internal/zz_violation_test.go internal/updatecheck/zz_violation.go frontend/src/zz_violation.ts frontend/e2e/zz_violation.ts' EXIT
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"; rm -f internal/zz_violation.go internal/zz_violation_test.go internal/updatecheck/zz_violation.go .claude/worktrees/zz_selftest/internal/zz_violation.go frontend/src/zz_violation.ts frontend/e2e/zz_violation.ts' EXIT
 fail=0
 expect_fail() { # name, command...
   local name="$1"; shift
   if "$@" >/dev/null 2>&1; then echo "NG: $name を検出できていません"; fail=1; else echo "ok: $name"; fi
+}
+expect_pass() {
+  local name="$1"; shift
+  if "$@" >/dev/null 2>&1; then echo "ok: $name"; else echo "NG: $name を誤検出しています"; fail=1; fi
 }
 
 # check-rules: 違反ファイルを置く
@@ -30,6 +34,17 @@ rm -f internal/zz_violation.go
 printf 'package internal\n\nimport _ "net/http"\n' > internal/zz_violation.go
 expect_fail "updatecheck 以外での net/http の検出" bash scripts/check-rules.sh
 rm -f internal/zz_violation.go
+printf 'package internal\n\nimport _ "net/smtp"\n' > internal/zz_violation.go
+expect_fail "updatecheck 以外での net/smtp の検出" bash scripts/check-rules.sh
+printf 'package internal\n\nimport _ "golang.org/x/net/http2"\n' > internal/zz_violation.go
+expect_fail "updatecheck 以外での golang.org/x/net の検出" bash scripts/check-rules.sh
+printf 'package internal\n\nimport _ "net/url"\n' > internal/zz_violation.go
+expect_pass "net/url は通信のパッケージとして扱わない" bash scripts/check-rules.sh
+rm -f internal/zz_violation.go
+mkdir -p .claude/worktrees/zz_selftest/internal
+printf 'package internal\n\nimport _ "net/http"\n' > .claude/worktrees/zz_selftest/internal/zz_violation.go
+expect_pass "入れ子の worktree（.gitignore 対象）の net/http は検出しない" bash scripts/check-rules.sh
+rm -f .claude/worktrees/zz_selftest/internal/zz_violation.go; rmdir .claude/worktrees/zz_selftest/internal .claude/worktrees/zz_selftest
 printf 'package updatecheck\n\nconst zz = "https://collector.invalid/x"\n' > internal/updatecheck/zz_violation.go
 expect_fail "更新の確認の通信先が GitHub 以外の検出" bash scripts/check-rules.sh
 rm -f internal/updatecheck/zz_violation.go

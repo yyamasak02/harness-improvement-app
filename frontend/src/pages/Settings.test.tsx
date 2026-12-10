@@ -103,6 +103,27 @@ test('今すぐ確認の呼び出しが失敗したらエラーを表示する',
   vi.restoreAllMocks()
 })
 
+test('今すぐ確認をやり直して成功したら、前回のエラーを消す', async () => {
+  vi.spyOn(api, 'checkForUpdate').mockRejectedValueOnce(new Error('offline'))
+  render(<Settings />)
+  await userEvent.click(await screen.findByRole('button', {name: '今すぐ確認'}))
+  expect(await screen.findByText('offline')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', {name: '今すぐ確認'}))
+  expect(await screen.findByText('最新のバージョンを使っています。')).toBeInTheDocument()
+  expect(screen.queryByText('offline')).not.toBeInTheDocument()
+  vi.restoreAllMocks()
+})
+
+test('Release ページを開けなかったらエラーを表示する', async () => {
+  vi.spyOn(api, 'checkForUpdate').mockResolvedValue({enabled: false, current: '0.1.0', lastCheckedAt: '2026-12-09T00:00:00Z', lastError: '', latest: {version: 'v0.2.0', url: 'u'}})
+  vi.spyOn(api, 'openUpdatePage').mockRejectedValue(new Error('案内できる新しいバージョンがありません'))
+  render(<Settings />)
+  await userEvent.click(await screen.findByRole('button', {name: '今すぐ確認'}))
+  await userEvent.click(await screen.findByRole('button', {name: 'Release ページを開く'}))
+  expect(await screen.findByText('案内できる新しいバージョンがありません')).toBeInTheDocument()
+  vi.restoreAllMocks()
+})
+
 test('前回の自動生成の失敗を表示する', async () => {
   vi.spyOn(api, 'autoSuggestStatus').mockResolvedValue({enabled: true, running: false, lastAttemptAt: '2026-11-10T00:00:00Z', lastError: 'claude が見つかりません', hasProposal: false})
   render(<Settings />)

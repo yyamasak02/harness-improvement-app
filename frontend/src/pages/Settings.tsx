@@ -40,7 +40,7 @@ export default function Settings() {
     try { await api.saveSettings(cfg as Config); setNotice('保存しました'); } catch (e) { setError(e instanceof Error ? e.message : String(e)) } finally { setSaving(false) }
   }
   async function checkUpdate() {
-    setChecking(true)
+    setError(''); setChecking(true)
     try { setUpdate(await api.checkForUpdate()) } catch (e) { setError(e instanceof Error ? e.message : String(e)) } finally { setChecking(false) }
   }
   async function rebuild() {
@@ -148,7 +148,7 @@ export default function Settings() {
         {update?.latest && (
           <p role="status" className="mt-2 text-sm text-success-fg">
             新しいバージョン（{update.latest.version}）があります。
-            <button className="ml-2 btn btn-secondary" onClick={() => void api.openUpdatePage()}>Release ページを開く</button>
+            <button className="ml-2 btn btn-secondary" onClick={() => api.openUpdatePage().catch((e) => setError(e instanceof Error ? e.message : String(e)))}>Release ページを開く</button>
           </p>
         )}
         {update && !update.latest && update.lastCheckedAt && !update.lastError && <p className="mt-2 text-xs text-muted">最新のバージョンを使っています。</p>}
