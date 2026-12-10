@@ -39,6 +39,9 @@ export interface Api {
   openDataDir(): Promise<void>
   /** アプリのバージョン（wails.json 由来。通信なし）。 */
   version(): Promise<string>
+  updateStatus(): Promise<T.UpdateStatus>
+  checkForUpdate(): Promise<T.UpdateStatus>
+  openUpdatePage(): Promise<void>
   /** index:progress / index:done などのイベント購読。解除関数を返す。 */
   onEvent(name: string, cb: (payload: unknown) => void): () => void
 }
@@ -78,6 +81,9 @@ export const wailsApi: Api = {
   checkClaude: () => cast(App.CheckClaude()),
   openDataDir: () => App.OpenDataDir(),
   version: () => App.Version(),
+  updateStatus: () => cast(App.UpdateStatus()),
+  checkForUpdate: () => cast(App.CheckForUpdate()),
+  openUpdatePage: () => App.OpenUpdatePage(),
   onEvent: (name, cb) => EventsOn(name, cb),
 }
 

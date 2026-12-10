@@ -52,11 +52,55 @@ test('改善案の自動生成は既定でオフ。切り替えて保存でき�
   expect((await api.settings()).autoSuggestEnabled).toBe(true)
 })
 
-test('バージョン情報を表示する（通信なし）', async () => {
+test('バージョン情報を表示し、更新の確認は既定でオフ', async () => {
   vi.spyOn(api, 'version').mockResolvedValue('1.2.3')
+  const check = vi.spyOn(api, 'checkForUpdate')
   render(<Settings />)
   expect(await screen.findByText('1.2.3')).toBeInTheDocument()
-  expect(screen.getByText(/更新の確認を行いません/)).toBeInTheDocument()
+  expect(screen.getByLabelText('起動時に更新を確認する')).not.toBeChecked()
+  expect(screen.getByText(/利用者の情報は送りません/)).toBeInTheDocument()
+  expect(check).not.toHaveBeenCalled()
+  vi.restoreAllMocks()
+})
+
+test('起動時の更新の確認をオンにして保存できる', async () => {
+  render(<Settings />)
+  await userEvent.click(await screen.findByLabelText('起動時に更新を確認する'))
+  await userEvent.click(screen.getByRole('button', {name: '保存'}))
+  expect(await screen.findByText('保存しました')).toBeInTheDocument()
+  expect((await api.settings()).updateCheckEnabled).toBe(true)
+})
+
+test('今すぐ確認で新しいバージョンを案内し、Release ページを開ける', async () => {
+  vi.spyOn(api, 'checkForUpdate').mockResolvedValue({enabled: false, current: '0.1.0', lastCheckedAt: '2026-12-09T00:00:00Z', lastError: '', latest: {version: 'v0.2.0', url: 'u'}})
+  const open = vi.spyOn(api, 'openUpdatePage').mockResolvedValue()
+  render(<Settings />)
+  await userEvent.click(await screen.findByRole('button', {name: '今すぐ確認'}))
+  expect(await screen.findByText(/新しいバージョン（v0.2.0）があります/)).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', {name: 'Release ページを開く'}))
+  expect(open).toHaveBeenCalled()
+  vi.restoreAllMocks()
+})
+
+test('今すぐ確認で最新なら、その旨を表示する', async () => {
+  render(<Settings />)
+  await userEvent.click(await screen.findByRole('button', {name: '今すぐ確認'}))
+  expect(await screen.findByText('最新のバージョンを使っています。')).toBeInTheDocument()
+})
+
+test('更新の確認の失敗を表示する', async () => {
+  vi.spyOn(api, 'updateStatus').mockResolvedValue({enabled: true, current: '0.1.0', lastCheckedAt: '2026-12-09T00:00:00Z', lastError: 'offline', latest: null})
+  render(<Settings />)
+  expect(await screen.findByText(/前回の更新の確認に失敗しました: offline/)).toBeInTheDocument()
+  vi.restoreAllMocks()
+})
+
+test('今すぐ確認の呼び出しが失敗したらエラーを表示する', async () => {
+  vi.spyOn(api, 'checkForUpdate').mockRejectedValue(new Error('準備ができていません'))
+  render(<Settings />)
+  await userEvent.click(await screen.findByRole('button', {name: '今すぐ確認'}))
+  expect(await screen.findByText('準備ができていません')).toBeInTheDocument()
+  vi.restoreAllMocks()
 })
 
 test('前回の自動生成の失敗を表示する', async () => {

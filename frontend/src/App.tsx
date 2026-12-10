@@ -8,7 +8,7 @@ import Reports from './pages/Reports'
 import Extensions from './pages/Extensions'
 import History from './pages/History'
 import Settings from './pages/Settings'
-import {Icon} from './components'
+import {Icon, UpdateBanner} from './components'
 import type {IconName} from './components'
 
 const nav: {to: string; label: string; icon: IconName}[] = [
@@ -41,6 +41,7 @@ export default function App() {
           </nav>
         </aside>
         <main className="min-w-0 flex-1 overflow-auto p-4 md:p-6">
+          <UpdateBanner />
           <Routes>
             <Route path="/" element={<Dashboard />} />
             <Route path="/sessions" element={<Sessions />} />

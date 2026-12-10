@@ -30,11 +30,12 @@ var layers = map[string]int{
 	"internal/targets":    1,
 	"internal/logmodel":   1,
 	// L2 インフラ: 外部（ファイル・DB・プロセス・FS 監視）への出入口。L1 にのみ依存
-	"internal/store":     2,
-	"internal/config":    2,
-	"internal/applier":   2,
-	"internal/collector": 2,
-	"internal/runner":    2,
+	"internal/store":       2,
+	"internal/config":      2,
+	"internal/applier":     2,
+	"internal/collector":   2,
+	"internal/runner":      2,
+	"internal/updatecheck": 2,
 	// L3 加工: インフラの結果を組み立てる
 	"internal/digest": 3,
 	// L4 ユースケース

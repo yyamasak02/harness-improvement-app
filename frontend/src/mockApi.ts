@@ -38,7 +38,8 @@ export function mockApi(): Api {
   }
   const hashOf = (p: string) => (p in files ? 'h:' + files[p].length + ':' + files[p].slice(0, 8) : 'absent')
   let history: T.BackupEntry[] = []
-  let cfg: T.Config = {claudePath: '', model: '', excludedProjects: [], correctionPatterns: ['違う', "don't"], maskPatterns: [], timeoutSeconds: 300, dailyReportEnabled: false, dailyReportTime: '', autoSuggestEnabled: false}
+  let lastUpdateCheck = ''
+  let cfg: T.Config = {claudePath: '', model: '', excludedProjects: [], correctionPatterns: ['違う', "don't"], maskPatterns: [], timeoutSeconds: 300, dailyReportEnabled: false, dailyReportTime: '', autoSuggestEnabled: false, updateCheckEnabled: false}
   const reports: Record<string, string> = {}
   let cancelFn: (() => void) | null = null
   // E2E が実行中表示を確認できるよう、時間のかかる操作の応答を遅らせる（window.__mockSlowMs。通常は 0）
@@ -170,6 +171,12 @@ export function mockApi(): Api {
     checkClaude: () => delay({found: false, path: '', error: 'claude コマンドが見つかりません。設定画面でパスを指定してください'}),
     openDataDir: async () => undefined,
     version: async () => '0.0.0-mock',
+    updateStatus: async () => ({enabled: cfg.updateCheckEnabled, current: '0.0.0-mock', lastCheckedAt: lastUpdateCheck, lastError: '', latest: null}),
+    checkForUpdate: async () => {
+      lastUpdateCheck = new Date().toISOString()
+      return {enabled: cfg.updateCheckEnabled, current: '0.0.0-mock', lastCheckedAt: lastUpdateCheck, lastError: '', latest: null}
+    },
+    openUpdatePage: async () => undefined,
     onEvent: () => () => undefined,
   }
 }

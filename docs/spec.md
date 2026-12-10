@@ -83,7 +83,8 @@ CREATE VIRTUAL TABLE messages_fts USING fts5(text, content='messages', content_r
 
 - 取り込みは差分のみ：`files` の size/mtime が変わったファイルだけ、そのセッションを消してから入れ直す。
 - DB の場所はアプリデータディレクトリ（macOS: `~/Library/Application Support/harness-app/index.db`）。DB を消しても再構築できること。
-- **形式バージョンと更新（#172）**: アプリデータはインストール先と別（`os.UserConfigDir()/harness-app`）にあり、インストールの更新・アンインストールで消えない。`index.db` は `PRAGMA user_version`（現行 1。0 は導入前でスキーマ同一＝印を付けるだけで移行）、`config.json` は `formatVersion`（現行 1。無い場合は 0 扱い）を持つ。古い形式は読み込み時に現行へ移行し、新しい形式（このアプリより大きい値）は開かず `ErrNewerFormat` を返し、ファイルを変更しない（config は Save も拒否）。形式を変えるときは版を上げ、移行処理とテスト（`testdata/upgrade/`）を足す。アプリのバージョンの出典は `wails.json`（ビルド時に埋め込み、設定画面の「バージョン情報」に表示。通信なし）。更新の確認・自動ダウンロードは持たない（#173 で判断）。
+- **形式バージョンと更新（#172）**: アプリデータはインストール先と別（`os.UserConfigDir()/harness-app`）にあり、インストールの更新・アンインストールで消えない。`index.db` は `PRAGMA user_version`（現行 1。0 は導入前でスキーマ同一＝印を付けるだけで移行）、`config.json` は `formatVersion`（現行 1。無い場合は 0 扱い）を持つ。古い形式は読み込み時に現行へ移行し、新しい形式（このアプリより大きい値）は開かず `ErrNewerFormat` を返し、ファイルを変更しない（config は Save も拒否）。形式を変えるときは版を上げ、移行処理とテスト（`testdata/upgrade/`）を足す。アプリのバージョンの出典は `wails.json`（ビルド時に埋め込み、設定画面の「バージョン情報」に表示。通信なし）。自動ダウンロード・自動インストールは持たない。
+- **更新の確認（#173）**: 設定「起動時に更新を確認する」（既定オフ）がオンのとき、起動時に 1 日 1 回まで、GitHub の公開 Releases API（`internal/updatecheck` の固定 URL への GET のみ。User-Agent は `harness-app` 固定で、バージョンを含む利用者の情報は送らない）に問い合わせる。設定画面の「今すぐ確認」は、押したときだけ問い合わせる（設定に関係なく）。今のバージョンより新しい版があれば、画面上部と設定画面に案内と「Release ページを開く」（このリポジトリの Release ページの URL だけを既定のブラウザで開く）を出す。正式版の利用者には pre-release を案内しない。下書き・解釈できないタグ・リポジトリ外のリンクは無視する。失敗しても状態に記録するだけで、24 時間は再試行しない。結果は `<データ>/update-check.json`。アプリの HTTP 通信はこの 1 か所だけ（`scripts/check-rules.sh` が `internal/updatecheck` 以外の `net/http` と GitHub 以外の通信先を検出）。
 
 ## 6. 機能
 

@@ -40,6 +40,8 @@ type Config struct {
 	DailyReportTime    string `json:"dailyReportTime"`
 	// 改善案の自動生成（既定オフ。claude -p を使うためトークンを消費する）。生成までで、適用は人の操作が必須。
 	AutoSuggestEnabled bool `json:"autoSuggestEnabled"`
+	// UpdateCheckEnabled は起動時の更新の確認（既定オフ。オンのときだけ 1 日 1 回、公開の Releases 情報に問い合わせる）。
+	UpdateCheckEnabled bool `json:"updateCheckEnabled"`
 }
 
 // Clone はスライスも含めて複製する（共有による data race を避けるため）。

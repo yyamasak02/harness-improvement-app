@@ -86,6 +86,11 @@ hits=$(for f in "$agents_dir"/*.md; do
 done)
 [ -z "$hits" ] || report "エージェント定義に model（opus / sonnet / haiku）がありません（役割で使い分ける。docs/decisions.md 2026-12-09・#273）" "$hits"
 
+hits=$(grep -rlE '"net(/http)?"|"net/http/' --include='*.go' . | grep -v node_modules | grep -vE '_test\.go$|^\./internal/updatecheck/[^/]+\.go$' || true)
+[ -z "$hits" ] || report "internal/updatecheck 以外で通信のパッケージを使っています（外部通信は claude -p と更新の確認だけ。#173）" "$hits"
+hits=$(grep -rhoE 'https?://[^"`/ ]+' --include='*.go' --exclude='*_test.go' internal/updatecheck | sort -u | grep -vxE 'https://(api\.)?github\.com' || true)
+[ -z "$hits" ] || report "更新の確認の通信先が公開の GitHub 以外です（#173）" "$hits"
+
 hits=$(bash scripts/check-comments.sh staged 2>&1) || report "禁止されたコメントを追加しています（ステージ差分の追加・変更行。#242）" "$hits"
 
 [ $fail -eq 0 ] && echo "check-rules OK"

@@ -2,7 +2,7 @@ import {useEffect, useState} from 'react'
 import {api} from '../api'
 import {Busy, Card, ErrorBox, Loading, LoadingButton} from '../components'
 import {useAsync} from '../hooks'
-import type {Config, MaskPattern} from '../types'
+import type {Config, MaskPattern, UpdateStatus} from '../types'
 
 const lines = (s: string) => s.split('\n').map((x) => x.trim()).filter(Boolean)
 
@@ -22,8 +22,12 @@ export default function Settings() {
   const [notice, setNotice] = useState('')
   const [saving, setSaving] = useState(false)
   const [rebuilding, setRebuilding] = useState(false)
+  const updateLoaded = useAsync(() => api.updateStatus(), [])
+  const [update, setUpdate] = useState<UpdateStatus | null>(null)
+  const [checking, setChecking] = useState(false)
 
   useEffect(() => { if (loaded.data) setCfg(loaded.data) }, [loaded.data])
+  useEffect(() => { if (updateLoaded.data) setUpdate(updateLoaded.data) }, [updateLoaded.data])
 
   if (loaded.error) return <ErrorBox message={loaded.error} />
   if (!cfg) return <Loading />
@@ -34,6 +38,10 @@ export default function Settings() {
   async function save() {
     setError(''); setNotice(''); setSaving(true)
     try { await api.saveSettings(cfg as Config); setNotice('保存しました'); } catch (e) { setError(e instanceof Error ? e.message : String(e)) } finally { setSaving(false) }
+  }
+  async function checkUpdate() {
+    setChecking(true)
+    try { setUpdate(await api.checkForUpdate()) } catch (e) { setError(e instanceof Error ? e.message : String(e)) } finally { setChecking(false) }
   }
   async function rebuild() {
     setError(''); setNotice(''); setRebuilding(true)
@@ -125,7 +133,26 @@ export default function Settings() {
 
       <Card title="バージョン情報">
         <p className="text-sm">現在のバージョン: <span data-testid="app-version">{version.data ?? '取得中…'}</span></p>
-        <p className="mt-1 text-xs text-muted">アプリは更新の確認を行いません（通信しません）。新しいバージョンへの更新方法は README の「更新の方法」を参照してください。設定・履歴・バックアップは更新で消えません。</p>
+        <label className="mt-3 flex items-center gap-2 text-sm">
+          <input type="checkbox" aria-label="起動時に更新を確認する" checked={cfg.updateCheckEnabled} onChange={(e) => set('updateCheckEnabled', e.target.checked)} />
+          起動時に新しいバージョンがあるか確認する（既定はオフ。1 日 1 回まで）
+        </label>
+        <p className="mt-1 text-xs text-muted">
+          確認するときだけ、GitHub の公開の Releases 情報に問い合わせます。バージョンを含め、利用者の情報は送りません。
+          新しいバージョンがあれば画面上部に案内を出します。ダウンロード・インストールは自動では行いません（README の「更新の方法」を参照）。設定・履歴・バックアップは更新で消えません。
+        </p>
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <LoadingButton className="btn btn-secondary" busy={checking} busyLabel="確認中…" onClick={() => void checkUpdate()}>今すぐ確認</LoadingButton>
+          {update?.lastCheckedAt && <span className="text-xs text-muted">前回の確認: {new Date(update.lastCheckedAt).toLocaleString('ja-JP')}</span>}
+        </div>
+        {update?.latest && (
+          <p role="status" className="mt-2 text-sm text-success-fg">
+            新しいバージョン（{update.latest.version}）があります。
+            <button className="ml-2 btn btn-secondary" onClick={() => void api.openUpdatePage()}>Release ページを開く</button>
+          </p>
+        )}
+        {update && !update.latest && update.lastCheckedAt && !update.lastError && <p className="mt-2 text-xs text-muted">最新のバージョンを使っています。</p>}
+        <ErrorBox message={update?.lastError ? `前回の更新の確認に失敗しました: ${update.lastError}` : ''} />
       </Card>
 
       <div className="flex flex-wrap gap-2">

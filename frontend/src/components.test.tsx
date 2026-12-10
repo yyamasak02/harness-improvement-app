@@ -1,5 +1,7 @@
-import {render, screen} from '@testing-library/react'
-import {Busy, Icon, Loading, LoadingButton, Spinner} from './components'
+import {act, render, screen} from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import {api} from './api'
+import {Busy, Icon, Loading, LoadingButton, Spinner, UpdateBanner} from './components'
 
 test('Loading は status として通知され、スピナーは装飾（aria-hidden）', () => {
   render(<Loading />)
@@ -47,4 +49,46 @@ test('Icon は装飾（aria-hidden）の SVG を描画する', () => {
   expect(svg).toHaveAttribute('aria-hidden', 'true')
   expect(svg).toHaveClass('x')
   expect(svg.querySelector('path')).toHaveAttribute('d')
+})
+
+describe('UpdateBanner', () => {
+  afterEach(() => vi.restoreAllMocks())
+  const status = (latest: {version: string; url: string} | null) => ({enabled: true, current: '0.1.0', lastCheckedAt: '', lastError: '', latest})
+
+  test('新しい版が無ければ何も出さない', async () => {
+    const spy = vi.spyOn(api, 'updateStatus').mockResolvedValue(status(null))
+    const {container} = render(<UpdateBanner />)
+    await act(async () => { await spy.mock.results[0].value })
+    expect(container).toBeEmptyDOMElement()
+  })
+
+  test('新しい版を案内し、開く・閉じるができる', async () => {
+    vi.spyOn(api, 'updateStatus').mockResolvedValue(status({version: 'v0.2.0', url: 'u'}))
+    const open = vi.spyOn(api, 'openUpdatePage').mockResolvedValue()
+    render(<UpdateBanner />)
+    expect(await screen.findByText(/新しいバージョン（v0.2.0）があります/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', {name: 'Release ページを開く'}))
+    expect(open).toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', {name: '閉じる'}))
+    expect(screen.queryByText(/新しいバージョン/)).not.toBeInTheDocument()
+  })
+
+  test('起動時の確認のイベントで案内を出す', async () => {
+    vi.spyOn(api, 'updateStatus').mockResolvedValue(status(null))
+    let emit: (p: unknown) => void = () => undefined
+    const off = vi.fn()
+    vi.spyOn(api, 'onEvent').mockImplementation((name, cb) => { if (name === 'update:available') emit = cb; return off })
+    const {unmount} = render(<UpdateBanner />)
+    act(() => emit(status({version: 'v0.3.0', url: 'u'})))
+    expect(await screen.findByText(/v0.3.0/)).toBeInTheDocument()
+    unmount()
+    expect(off).toHaveBeenCalled()
+  })
+
+  test('状態の取得に失敗しても何も出さない', async () => {
+    const spy = vi.spyOn(api, 'updateStatus').mockRejectedValue(new Error('x'))
+    const {container} = render(<UpdateBanner />)
+    await act(async () => { await spy.mock.results[0].value.catch(() => undefined) })
+    expect(container).toBeEmptyDOMElement()
+  })
 })

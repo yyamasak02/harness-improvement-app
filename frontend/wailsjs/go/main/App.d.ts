@@ -23,6 +23,8 @@ export function CancelGeneration():Promise<void>;
 
 export function CheckClaude():Promise<service.ClaudeStatus>;
 
+export function CheckForUpdate():Promise<service.UpdateStatus>;
+
 export function DismissAutoSuggestion():Promise<void>;
 
 export function GenerateProposal(arg1:service.ProposalRequest):Promise<service.Proposal>;
@@ -55,6 +57,8 @@ export function ListTargets():Promise<Array<targets.Target>>;
 
 export function OpenDataDir():Promise<void>;
 
+export function OpenUpdatePage():Promise<void>;
+
 export function Overview(arg1:number):Promise<service.Overview>;
 
 export function ReadReport(arg1:string):Promise<string>;
@@ -72,5 +76,7 @@ export function Search(arg1:string):Promise<Array<store.SearchHit>>;
 export function Settings():Promise<config.Config>;
 
 export function SettingsStatus():Promise<service.SettingsStatus>;
+
+export function UpdateStatus():Promise<service.UpdateStatus>;
 
 export function Version():Promise<string>;

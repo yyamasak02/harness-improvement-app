@@ -10,10 +10,15 @@ export interface Config {
   dailyReportEnabled: boolean
   dailyReportTime: string
   autoSuggestEnabled: boolean
+  updateCheckEnabled: boolean
   formatVersion?: number
 }
 export interface AutoSuggestStatus {
   enabled: boolean; running: boolean; lastAttemptAt: string; lastError: string; hasProposal: boolean
+}
+export interface Release { version: string; url: string }
+export interface UpdateStatus {
+  enabled: boolean; current: string; lastCheckedAt: string; lastError: string; latest: Release | null
 }
 export interface SettingsStatus { newerFormat: boolean; message: string }
 export interface ReportInfo{ date: string; path: string }
