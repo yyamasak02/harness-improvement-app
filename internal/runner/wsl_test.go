@@ -10,8 +10,6 @@ import (
 	"testing"
 	"time"
 	"unicode/utf16"
-
-	"harness-app/internal/testutil"
 )
 
 func TestToWSLPath(t *testing.T) {
@@ -92,12 +90,7 @@ func TestDetectWSL(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got := DetectWSL(tt.goos, func(name string, args ...string) ([]byte, error) {
-				if name != "wsl.exe" || !reflect.DeepEqual(args, []string{"-l", "-v"}) {
-					t.Errorf("想定外の呼び出し: %s %q", name, args)
-				}
-				return tt.out, tt.err
-			})
+			got := DetectWSL(tt.goos, func() ([]byte, error) { return tt.out, tt.err })
 			if got.Windows != (tt.goos == "windows") || got.Supported != tt.support || !strings.Contains(got.Reason, tt.reason) {
 				t.Fatalf("%+v", got)
 			}
@@ -202,22 +195,21 @@ func TestRunRejectsInvalidModel(t *testing.T) {
 	}
 }
 
-func TestExecWithTimeout(t *testing.T) {
-	fake := testutil.FakeClaude(t)
-	t.Setenv("FAKE_CLAUDE_MODE", "timeout")
-	t.Setenv("FAKE_CLAUDE_SLEEP", "30")
+func TestWithTimeoutPassesDeadline(t *testing.T) {
+	t.Parallel()
 	start := time.Now()
-	_, err := ExecWithTimeout(200*time.Millisecond)(fake, "-p", "x")
-	if err == nil {
-		t.Fatal("期限を過ぎたコマンドはエラーにする")
+	_, err := withTimeout(200*time.Millisecond, func(ctx context.Context) ([]byte, error) {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	})()
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("期限を過ぎたら打ち切る: %v", err)
 	}
 	if time.Since(start) > 10*time.Second {
 		t.Fatalf("期限で打ち切られていない: %v", time.Since(start))
 	}
-
-	t.Setenv("FAKE_CLAUDE_MODE", "nooutput")
-	out, err := ExecWithTimeout(10*time.Second)(fake, "-p", "x")
-	if err != nil || !strings.Contains(string(out), "no output") {
-		t.Fatalf("期限内のコマンドは出力を返す: %q %v", out, err)
+	out, err := withTimeout(10*time.Second, func(ctx context.Context) ([]byte, error) { return []byte("ok"), nil })()
+	if err != nil || string(out) != "ok" {
+		t.Fatalf("期限内は結果を返す: %q %v", out, err)
 	}
 }

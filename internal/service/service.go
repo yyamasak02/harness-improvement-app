@@ -231,11 +231,11 @@ type WSLStatus = runner.WSLStatus
 
 // WSLStatus は WSL 実行の可否を返す。
 func (s *Service) WSLStatus() WSLStatus {
-	exec := s.env.Exec
-	if exec == nil {
-		exec = runner.ExecWithTimeout(wslDetectTimeout)
+	listWSL := runner.ListWSL(wslDetectTimeout)
+	if s.env.Exec != nil {
+		listWSL = func() ([]byte, error) { return s.env.Exec("wsl.exe", "-l", "-v") }
 	}
-	return runner.DetectWSL(s.goos(), exec)
+	return runner.DetectWSL(s.goos(), listWSL)
 }
 
 func (s *Service) wslDistro(cfg config.Config) (string, error) {

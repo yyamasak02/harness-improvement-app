@@ -66,14 +66,21 @@ func DefaultExec(name string, args ...string) ([]byte, error) {
 	return cmd.Output()
 }
 
-// ExecWithTimeout は DefaultExec と同じく外部コマンドを実行し、d を過ぎたら打ち切ってエラーを返す。
-func ExecWithTimeout(d time.Duration) func(name string, args ...string) ([]byte, error) {
-	return func(name string, args ...string) ([]byte, error) {
+// ListWSL は `wsl.exe -l -v` を実行して出力を返す関数を作る。d を過ぎたら打ち切ってエラーを返す。
+func ListWSL(d time.Duration) func() ([]byte, error) {
+	return withTimeout(d, func(ctx context.Context) ([]byte, error) {
+		cmd := exec.CommandContext(ctx, "wsl.exe", "-l", "-v")
+		hideWindow(cmd)
+		cmd.WaitDelay = time.Second
+		return cmd.Output()
+	})
+}
+
+func withTimeout(d time.Duration, run func(context.Context) ([]byte, error)) func() ([]byte, error) {
+	return func() ([]byte, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), d)
 		defer cancel()
-		cmd := exec.CommandContext(ctx, name, args...)
-		hideWindow(cmd)
-		return cmd.Output()
+		return run(ctx)
 	}
 }
 

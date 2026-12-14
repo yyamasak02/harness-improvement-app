@@ -49,12 +49,12 @@ type WSLStatus struct {
 	Reason    string   `json:"reason"`
 }
 
-// DetectWSL は `wsl.exe -l -v` の結果から WSL 2 のディストロを列挙する。exec は外部コマンド実行の注入点。
-func DetectWSL(goos string, exec func(name string, args ...string) ([]byte, error)) WSLStatus {
+// DetectWSL は `wsl.exe -l -v` の結果から WSL 2 のディストロを列挙する。listWSL はその出力を返す注入点。
+func DetectWSL(goos string, listWSL func() ([]byte, error)) WSLStatus {
 	if goos != "windows" {
 		return WSLStatus{Distros: []string{}, Reason: "Windows 版でのみ使えます"}
 	}
-	out, err := exec("wsl.exe", "-l", "-v")
+	out, err := listWSL()
 	if err != nil {
 		return WSLStatus{Windows: true, Distros: []string{}, Reason: "wsl.exe が見つからないか、WSL が有効ではありません"}
 	}
