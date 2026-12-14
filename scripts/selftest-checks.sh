@@ -40,6 +40,15 @@ HARNESS_PKG_JSON="$tmp/pkg-ok.json" bash scripts/check-rules.sh >/dev/null 2>&1 
 printf '// zz\nconst u = "https://collector.invalid/x"\n' > frontend/e2e/zz_violation.ts
 expect_fail "E2E の計測コードの外部 URL の検出" bash scripts/check-rules.sh
 rm -f frontend/e2e/zz_violation.ts
+mkdir -p "$tmp/agents"
+printf -- '---\nname: x\ntools: Read\n---\n本文\n' > "$tmp/agents/x.md"
+expect_fail "model の無いエージェント定義の検出" env HARNESS_AGENTS_DIR="$tmp/agents" bash scripts/check-rules.sh
+printf -- '---\nname: x\nmodel: gpt-x\n---\n本文\n' > "$tmp/agents/x.md"
+expect_fail "不明な model のエージェント定義の検出" env HARNESS_AGENTS_DIR="$tmp/agents" bash scripts/check-rules.sh
+printf -- '---\nname: x\n---\nmodel: sonnet\n' > "$tmp/agents/x.md"
+expect_fail "frontmatter の外の model を認めない" env HARNESS_AGENTS_DIR="$tmp/agents" bash scripts/check-rules.sh
+printf -- '---\nname: x\nmodel: haiku\n---\n本文\n' > "$tmp/agents/x.md"
+HARNESS_AGENTS_DIR="$tmp/agents" bash scripts/check-rules.sh >/dev/null 2>&1 && echo "ok: model のあるエージェント定義は許可" || { echo "NG: model のあるエージェント定義が拒否された"; fail=1; }
 bash scripts/check-rules.sh >/dev/null 2>&1 && echo "ok: 違反なしでは成功" || { echo "NG: クリーンな状態で失敗"; fail=1; }
 
 # check-commit-msg

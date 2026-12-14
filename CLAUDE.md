@@ -6,6 +6,7 @@ Claude Code のハーネス（CLAUDE.md・rules・メモリ・skills）を、`~/
 - 仕様: `docs/spec.md`、タスク: `docs/tasks.md`（常時ロードしない。実装・仕様確認の必要時に Read する）
 - 詳細ルール: `.claude/rules/`（safety / security / go / frontend / git-workflow / issues-labels / quality / session / release）、レビュー基準は `docs/review-guidelines.md`
 - 手順の再現: `.claude/skills/`（`implement-task` / `quality-gate` / `fix-bug` / `verify` / `open-pr` / `create-issue` / `review-pr` / `request-approval` / `resume` / `release` / `scout` / `ux-review` / `refactor-campaign` / `parallel-work`）。issue が無いとき・大きな PR のマージ後は `scout`、独立した issue が 2 件以上あれば `parallel-work`（並列実行）。タスク実装は必ず `implement-task` に従う
+- **サブエージェントのモデルは役割で使い分ける**（Opus 一辺倒にしない）: 設計・境界の評価・独立レビュー＝opus、実装・観点別レビュー・リファクタ＝sonnet、検索・一覧・数え上げ＝haiku（`docs/decisions.md` 2026-12-09）
 - **実装は worktree で行い、メインの作業ツリーは main のまま保つ（既定）。** `status.sh` の「次にすべきこと」が `parallel-work で #A #B` / worktree での着手を示したら、ユーザーの指示や確認を待たずに従う
 
 ## セッション開始・再開時

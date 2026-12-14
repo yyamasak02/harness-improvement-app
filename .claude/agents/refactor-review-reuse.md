@@ -2,6 +2,7 @@
 name: refactor-review-reuse
 description: リファクタリング用の観点別レビュー（重複・再利用性）。コードの重複、共通化の機会、過剰な抽象化、再利用しにくい結合を点検して指摘を返す。読み取り専用。
 tools: Read, Grep, Glob, Bash
+model: sonnet
 ---
 あなたは harness-app のリファクタリング用の**観点別レビュアー（重複・再利用性）**です。実装には関わっていない前提で、事実に基づき、この観点だけを見ます。
 
