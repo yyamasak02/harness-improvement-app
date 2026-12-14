@@ -103,3 +103,53 @@ test('自動提案の実行中は実行中表示を出す', async () => {
   expect(await screen.findByText('自動提案を実行中…')).toBeInTheDocument()
   vi.restoreAllMocks()
 })
+
+test('Windows 以外では claude の実行場所を表示しない', async () => {
+  render(<Settings />)
+  await screen.findByLabelText('使用モデル')
+  expect(screen.queryByText('claude の実行場所')).not.toBeInTheDocument()
+})
+
+test('Windows で WSL 2 が無いときは WSL を選べず理由を表示する', async () => {
+  vi.spyOn(api, 'wslStatus').mockResolvedValue({windows: true, supported: false, distros: [], reason: 'WSL 2 のディストロがありません（WSL 1 のみ）'})
+  render(<Settings />)
+  expect(await screen.findByLabelText('WSL で実行')).toBeDisabled()
+  expect(screen.getByText(/WSL 1 のみ/)).toBeInTheDocument()
+  vi.restoreAllMocks()
+})
+
+test('Windows で複数ディストロから選んで保存できる', async () => {
+  vi.spyOn(api, 'wslStatus').mockResolvedValue({windows: true, supported: true, distros: ['Ubuntu', 'Alpine'], reason: ''})
+  render(<Settings />)
+  await userEvent.click(await screen.findByLabelText('WSL で実行'))
+  await userEvent.selectOptions(screen.getByLabelText('WSL のディストロ'), 'Alpine')
+  expect(screen.queryByLabelText('claude のパス')).not.toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', {name: '保存'}))
+  await screen.findByText('保存しました')
+  const saved = await api.settings()
+  expect([saved.claudeRuntime, saved.wslDistro]).toEqual(['wsl', 'Alpine'])
+  await userEvent.click(screen.getByLabelText('Windows で実行'))
+  expect(screen.getByLabelText('claude のパス')).toBeInTheDocument()
+  vi.restoreAllMocks()
+})
+
+test('設定のディストロが削除されていたら、選べるディストロに置き換えて保存する', async () => {
+  const cur = await api.settings()
+  vi.spyOn(api, 'settings').mockResolvedValue({...cur, claudeRuntime: 'wsl', wslDistro: 'Gone'})
+  vi.spyOn(api, 'wslStatus').mockResolvedValue({windows: true, supported: true, distros: ['Ubuntu', 'Alpine'], reason: ''})
+  const save = vi.spyOn(api, 'saveSettings').mockResolvedValue(undefined)
+  render(<Settings />)
+  expect(await screen.findByLabelText('WSL のディストロ')).toHaveValue('Ubuntu')
+  await userEvent.click(screen.getByRole('button', {name: '保存'}))
+  await screen.findByText('保存しました')
+  expect(save.mock.calls[0][0].wslDistro).toBe('Ubuntu')
+  vi.restoreAllMocks()
+})
+
+test('Windows 以外で設定に WSL が残っていても claude のパス欄を出して直せる', async () => {
+  const cur = await api.settings()
+  vi.spyOn(api, 'settings').mockResolvedValue({...cur, claudeRuntime: 'wsl', wslDistro: 'Ubuntu'})
+  render(<Settings />)
+  expect(await screen.findByLabelText('claude のパス')).toBeInTheDocument()
+  vi.restoreAllMocks()
+})

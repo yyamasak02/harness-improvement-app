@@ -2,11 +2,17 @@ package service
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"harness-app/internal/config"
+	"harness-app/internal/runner"
 )
 
 func setReport(t *testing.T, f *fixture, enabled bool, clock string) {
@@ -125,6 +131,38 @@ func TestSaveSettingsRejectsBadReportTime(t *testing.T) {
 	}
 }
 
+func TestSaveSettingsValidatesModel(t *testing.T) {
+	cases := []struct {
+		model   string
+		wantErr bool
+	}{
+		{"", false},
+		{"claude-sonnet-4-5", false},
+		{"opus[1m]", false},
+		{"opus; rm -rf x", true},
+		{"a b", true},
+		{"$(id)", true},
+	}
+	for _, tc := range cases {
+		f := newFixture(t)
+		c := f.svc.Settings()
+		c.Model = tc.model
+		err := f.svc.SaveSettings(c)
+		if tc.wantErr {
+			if !errors.Is(err, runner.ErrInvalidModel) {
+				t.Fatalf("%q: ErrInvalidModel を返すべき: %v", tc.model, err)
+			}
+			if f.svc.Settings().Model == tc.model {
+				t.Fatalf("%q: 拒否した値を保持してはいけない", tc.model)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatalf("%q: 許可される値: %v", tc.model, err)
+		}
+	}
+}
+
 // 設定保存と定期チェックが並行しても data race にならない（go test -race で検出）。
 func TestSaveSettingsAndScheduledReportRace(t *testing.T) {
 	f := newFixture(t)
@@ -175,5 +213,32 @@ func TestLaunchdPlistFromSettings(t *testing.T) {
 	s, err := f.svc.LaunchdPlist()
 	if err != nil || !strings.Contains(s, "<integer>7</integer>") || !strings.Contains(s, "<integer>30</integer>") || !strings.Contains(s, LaunchdLabel) {
 		t.Fatalf("%v\n%s", err, s)
+	}
+}
+
+func TestSaveSettingsConcurrentKeepsMemoryAndDiskInSync(t *testing.T) {
+	for round := 0; round < 20; round++ {
+		f := newFixture(t)
+		base := f.svc.Settings()
+		var wg sync.WaitGroup
+		for i := 0; i < 8; i++ {
+			c := base.Clone()
+			c.Model = fmt.Sprintf("model-%d", i)
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				if err := f.svc.SaveSettings(c); err != nil {
+					t.Error(err)
+				}
+			}()
+		}
+		wg.Wait()
+		disk, err := config.Load(f.svc.env.DataDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := f.svc.Settings().Model; got != disk.Model {
+			t.Fatalf("メモリ %q とファイル %q の設定が食い違う", got, disk.Model)
+		}
 	}
 }

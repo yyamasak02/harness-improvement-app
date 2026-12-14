@@ -28,8 +28,11 @@ var ErrNewerFormat = errors.New("設定ファイルがこのバージョンよ�
 // Config はユーザー設定。
 type Config struct {
 	// FormatVersion は設定ファイルの形式バージョン（保存時にアプリが設定する。画面からは編集しない）。
-	FormatVersion      int           `json:"formatVersion"`
-	ClaudePath         string        `json:"claudePath"`
+	FormatVersion int    `json:"formatVersion"`
+	ClaudePath    string `json:"claudePath"`
+	// ClaudeRuntime は claude の実行場所。"" / "windows" は従来どおり、"wsl" は WSLDistro の WSL 2 内（Windows 版のみ）。
+	ClaudeRuntime      string        `json:"claudeRuntime"`
+	WSLDistro          string        `json:"wslDistro"`
 	Model              string        `json:"model"`
 	ExcludedProjects   []string      `json:"excludedProjects"`
 	CorrectionPatterns []string      `json:"correctionPatterns"`
