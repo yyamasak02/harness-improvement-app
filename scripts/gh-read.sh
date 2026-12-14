@@ -9,7 +9,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 kind="${1:-}"; n="${2:-}"
-case "$kind" in issue|pr|diff) ;; *) echo "使い方: gh-read.sh issue|pr|diff <番号>" >&2; exit 2 ;; esac
+case "$kind" in issue|pr|diff|review-comments) ;; *) echo "使い方: gh-read.sh issue|pr|diff|review-comments <番号>（review-comments は PR の行ごとのレビューコメント）" >&2; exit 2 ;; esac
 case "$n" in ''|*[!0-9]*) echo "番号が不正です: $n" >&2; exit 2 ;; esac
 owner=$(gh repo view --json owner --jq .owner.login 2>/dev/null) || { echo "gh で GitHub に接続できません" >&2; exit 1; }
 export OWNER="$owner"
@@ -18,6 +18,8 @@ if [ "$kind" = diff ]; then
   gh pr diff "$n" 2>/dev/null | AUTHOR="$author" MODE=diff python3 -I scripts/gh_read_format.py
 elif [ "$kind" = issue ]; then
   gh issue view "$n" --json number,title,body,state,author,labels,comments 2>/dev/null | MODE=issue python3 -I scripts/gh_read_format.py
+elif [ "$kind" = review-comments ]; then
+  gh api --paginate "repos/{owner}/{repo}/pulls/$n/comments" --jq '.[] | {id, path, line: (.line // .original_line), in_reply_to_id, author: .user.login, created_at, body}' 2>/dev/null | MODE=review-comments python3 -I scripts/gh_read_format.py
 else
   gh pr view "$n" --json number,title,body,state,author,headRefOid,baseRefName,labels,files,comments,reviews 2>/dev/null | MODE=pr python3 -I scripts/gh_read_format.py
 fi

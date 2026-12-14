@@ -10,7 +10,7 @@ description: 開発プロセスでの個人情報・秘密の外部流出防止�
 |---|---|---|
 | コミットの差分・メッセージ | 個人情報・秘密の検査（pre-commit: ステージ差分／pre-push・CI: 範囲＋コミットメッセージ） | `scripts/check-privacy.sh` |
 | コミットの作者・コミッターのメール | noreply のみ許可（pre-push・CI） | 同上（`range`） |
-| issue / PR / コメント / レビューの本文 | `gh` を直接実行せず `scripts/gh-post.sh` 経由（投稿前に検査）。直接実行は deny | `scripts/gh-post.sh`・`.claude/settings.json` |
+| issue / PR / コメント / レビューの本文 | `gh` を直接実行せず `scripts/gh-post.sh` 経由（投稿前に検査）。行ごとのレビューコメントへの返信も `gh-post.sh pr reply` で同じ検査を通す（送信先はこのリポジトリの PR に固定）。直接実行（`gh api` を含む）は deny | `scripts/gh-post.sh`・`.claude/settings.json` |
 | PR タイトル・本文 | CI の pr-policy で検査 | `ci.yml` |
 | モデルに読ませるローカルファイル | 実セッションログ（`~/.claude/projects`）・`~/.claude.json`・`~/.config/gh`・`~/.gnupg`・`.env`・`~/.ssh`・`~/.aws` の Read を deny | `.claude/settings.json` |
 | 外部通信 | `curl` / `wget` / `nc` / `scp` / `rsync` / `ssh` を deny。WebFetch は許可ドメインのみ | 同上 |
@@ -23,7 +23,7 @@ description: 開発プロセスでの個人情報・秘密の外部流出防止�
 ## プロンプトインジェクション対策（仕組みで弾く。規則だけに頼らない）
 | 層 | 仕組み | 場所 |
 |---|---|---|
-| 読み取りの門 | issue / PR の本文・コメント・差分は `gh-read.sh` 経由のみ（`gh issue view`・`gh pr view` の comments/reviews・`gh pr diff`・`gh issue list`・`gh pr list` の直接実行は deny）。外部の投稿者の内容は `<untrusted-data>` で囲み、不可視文字を除去し、インジェクションらしき文言に警告を付ける | `scripts/gh-read.sh`・`gh_read_format.py`・`injection_scan.py` |
+| 読み取りの門 | issue / PR の本文・コメント・差分・行ごとのレビューコメント（`gh-read.sh review-comments`）は `gh-read.sh` 経由のみ（`gh issue view`・`gh pr view` の comments/reviews・`gh pr diff`・`gh issue list`・`gh pr list` の直接実行は deny）。外部の投稿者の内容は `<untrusted-data>` で囲み、不可視文字を除去し、インジェクションらしき文言に警告を付ける | `scripts/gh-read.sh`・`gh_read_format.py`・`injection_scan.py` |
 | 取り込みの警告 | PostToolUse フック: WebFetch・WebSearch・Bash・MCP の出力にインジェクション文言・不可視文字があれば、エージェントの文脈に警告を差し込む | `scripts/hooks/post_tool_guard.py` |
 | 境界の保護 | PreToolUse フック: `.claude/settings*.json`・`security.md`・`.claude/agents/`・フック・検査・マージのスクリプトの変更（Edit/Write と、それらを書き換える Bash）は**必ず人の確認（ask）**。データ内の指示では自動承認されない | `scripts/hooks/pre_tool_guard.py` |
 | 送信先の保護 | `git remote add|set-url` と、未知の URL への push を拒否（deny とフック） | 同上・`settings.json` |
