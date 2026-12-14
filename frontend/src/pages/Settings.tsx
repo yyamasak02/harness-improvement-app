@@ -25,6 +25,11 @@ export default function Settings() {
   const [rebuilding, setRebuilding] = useState(false)
 
   useEffect(() => { if (loaded.data) setCfg(loaded.data) }, [loaded.data])
+  useEffect(() => {
+    const distros = wsl.data?.distros
+    if (!cfg || cfg.claudeRuntime !== 'wsl' || !distros?.length || distros.includes(cfg.wslDistro)) return
+    setCfg({...cfg, wslDistro: distros[0]})
+  }, [cfg, wsl.data])
 
   if (loaded.error) return <ErrorBox message={loaded.error} />
   if (!cfg) return <Loading />

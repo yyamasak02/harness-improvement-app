@@ -133,6 +133,19 @@ test('Windows で複数ディストロから選んで保存できる', async () 
   vi.restoreAllMocks()
 })
 
+test('設定のディストロが削除されていたら、選べるディストロに置き換えて保存する', async () => {
+  const cur = await api.settings()
+  vi.spyOn(api, 'settings').mockResolvedValue({...cur, claudeRuntime: 'wsl', wslDistro: 'Gone'})
+  vi.spyOn(api, 'wslStatus').mockResolvedValue({windows: true, supported: true, distros: ['Ubuntu', 'Alpine'], reason: ''})
+  const save = vi.spyOn(api, 'saveSettings').mockResolvedValue(undefined)
+  render(<Settings />)
+  expect(await screen.findByLabelText('WSL のディストロ')).toHaveValue('Ubuntu')
+  await userEvent.click(screen.getByRole('button', {name: '保存'}))
+  await screen.findByText('保存しました')
+  expect(save.mock.calls[0][0].wslDistro).toBe('Ubuntu')
+  vi.restoreAllMocks()
+})
+
 test('Windows 以外で設定に WSL が残っていても claude のパス欄を出して直せる', async () => {
   const cur = await api.settings()
   vi.spyOn(api, 'settings').mockResolvedValue({...cur, claudeRuntime: 'wsl', wslDistro: 'Ubuntu'})

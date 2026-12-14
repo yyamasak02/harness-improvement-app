@@ -72,7 +72,7 @@ func TestNewRunnerWSL(t *testing.T) {
 		t.Fatal(err)
 	}
 	r, err := svc.newRunner()
-	if err != nil || r.WSLDistro != "Ubuntu" || r.ClaudePath == "" {
+	if err != nil || r.WSLDistro != "Ubuntu" || r.ClaudePath != svc.env.WSLExe || r.ClaudePath == "" {
 		t.Fatalf("%+v %v", r, err)
 	}
 

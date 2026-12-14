@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -8,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 )
 
 // ErrClaudeNotFound は claude バイナリが見つからないことを示す。
@@ -62,6 +64,17 @@ func DefaultExec(name string, args ...string) ([]byte, error) {
 	cmd := exec.Command(name, args...)
 	hideWindow(cmd)
 	return cmd.Output()
+}
+
+// ExecWithTimeout は DefaultExec と同じく外部コマンドを実行し、d を過ぎたら打ち切ってエラーを返す。
+func ExecWithTimeout(d time.Duration) func(name string, args ...string) ([]byte, error) {
+	return func(name string, args ...string) ([]byte, error) {
+		ctx, cancel := context.WithTimeout(context.Background(), d)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, name, args...)
+		hideWindow(cmd)
+		return cmd.Output()
+	}
 }
 
 func (o ResolveOptions) goos() string {

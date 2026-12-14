@@ -99,7 +99,7 @@ func parseWSLList(s string) (v2 []string, total int) {
 		if len(f) < 3 {
 			continue
 		}
-		name, ver := f[0], f[len(f)-1]
+		name, ver := strings.Join(f[:len(f)-2], " "), f[len(f)-1]
 		if strings.HasPrefix(name, "docker-desktop") {
 			continue
 		}

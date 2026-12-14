@@ -3,12 +3,15 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"harness-app/internal/config"
 	"harness-app/internal/runner"
 )
 
@@ -210,5 +213,32 @@ func TestLaunchdPlistFromSettings(t *testing.T) {
 	s, err := f.svc.LaunchdPlist()
 	if err != nil || !strings.Contains(s, "<integer>7</integer>") || !strings.Contains(s, "<integer>30</integer>") || !strings.Contains(s, LaunchdLabel) {
 		t.Fatalf("%v\n%s", err, s)
+	}
+}
+
+func TestSaveSettingsConcurrentKeepsMemoryAndDiskInSync(t *testing.T) {
+	for round := 0; round < 20; round++ {
+		f := newFixture(t)
+		base := f.svc.Settings()
+		var wg sync.WaitGroup
+		for i := 0; i < 8; i++ {
+			c := base.Clone()
+			c.Model = fmt.Sprintf("model-%d", i)
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				if err := f.svc.SaveSettings(c); err != nil {
+					t.Error(err)
+				}
+			}()
+		}
+		wg.Wait()
+		disk, err := config.Load(f.svc.env.DataDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := f.svc.Settings().Model; got != disk.Model {
+			t.Fatalf("メモリ %q とファイル %q の設定が食い違う", got, disk.Model)
+		}
 	}
 }

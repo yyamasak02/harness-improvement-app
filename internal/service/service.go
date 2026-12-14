@@ -51,6 +51,8 @@ type Service struct {
 	cancel  context.CancelFunc
 	reindex sync.Mutex // Reindex の同時実行を直列化する
 
+	saveSettingsMu sync.Mutex
+
 	reportBusy     bool      // 日報の定期生成中（mu で保護）
 	reportFailedAt time.Time // 直近の定期生成の失敗時刻（mu で保護）
 	suggestBusy    bool      // 改善案の自動生成中（mu で保護）
@@ -132,6 +134,8 @@ func (s *Service) config() config.Config {
 
 // SaveSettings は設定を検証して保存する（不正なマスキング正規表現は拒否）。
 func (s *Service) SaveSettings(c config.Config) error {
+	s.saveSettingsMu.Lock()
+	defer s.saveSettingsMu.Unlock()
 	if _, err := s.masker(c); err != nil {
 		return err
 	}
@@ -201,7 +205,7 @@ func (s *Service) CheckClaude() ClaudeStatus {
 		if err != nil {
 			return ClaudeStatus{Error: err.Error()}
 		}
-		return ClaudeStatus{Found: true, Path: "WSL (" + distro + ")"}
+		return ClaudeStatus{Found: true, Path: "WSL (" + distro + ")。WSL 内の claude の有無は実行時に確認します"}
 	}
 	p, err := runner.ResolveClaude(runner.ResolveOptions{Configured: cfg.ClaudePath, ShellLookup: s.env.ShellLookup, Home: s.env.Home})
 	if err != nil {
@@ -210,7 +214,10 @@ func (s *Service) CheckClaude() ClaudeStatus {
 	return ClaudeStatus{Found: true, Path: p}
 }
 
-const claudeRuntimeWSL = "wsl"
+const (
+	claudeRuntimeWSL = "wsl"
+	wslDetectTimeout = 15 * time.Second
+)
 
 func (s *Service) goos() string {
 	if s.env.GOOS != "" {
@@ -226,7 +233,7 @@ type WSLStatus = runner.WSLStatus
 func (s *Service) WSLStatus() WSLStatus {
 	exec := s.env.Exec
 	if exec == nil {
-		exec = runner.DefaultExec
+		exec = runner.ExecWithTimeout(wslDetectTimeout)
 	}
 	return runner.DetectWSL(s.goos(), exec)
 }

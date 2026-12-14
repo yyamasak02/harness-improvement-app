@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 	"unicode/utf16"
+
+	"harness-app/internal/testutil"
 )
 
 func TestToWSLPath(t *testing.T) {
@@ -85,6 +87,7 @@ func TestDetectWSL(t *testing.T) {
 		{"1 つの WSL 2", "windows", utf16le(header + "* Ubuntu    Running         2\r\n"), nil, []string{"Ubuntu"}, true, ""},
 		{"複数（WSL 1 と docker-desktop を除く）", "windows", utf16le(header + "* Ubuntu-22.04 Running 2\r\n  Debian Stopped 1\r\n  Alpine Stopped 2\r\n  docker-desktop Running 2\r\n"), nil, []string{"Ubuntu-22.04", "Alpine"}, true, ""},
 		{"UTF-8 でも読める", "windows", []byte("NAME STATE VERSION\n* Ubuntu Running 2\n"), nil, []string{"Ubuntu"}, true, ""},
+		{"名前に空白を含むディストロ", "windows", utf16le(header + "* My Distro   Running 2\r\n  Old Box Stopped 1\r\n"), nil, []string{"My Distro"}, true, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -196,5 +199,25 @@ func TestRunRejectsInvalidModel(t *testing.T) {
 		if _, err := r.Run(context.Background(), Input{Digest: "d", TargetKind: "global"}); !errors.Is(err, ErrInvalidModel) {
 			t.Fatalf("distro=%q: %v", distro, err)
 		}
+	}
+}
+
+func TestExecWithTimeout(t *testing.T) {
+	fake := testutil.FakeClaude(t)
+	t.Setenv("FAKE_CLAUDE_MODE", "timeout")
+	t.Setenv("FAKE_CLAUDE_SLEEP", "30")
+	start := time.Now()
+	_, err := ExecWithTimeout(200*time.Millisecond)(fake, "-p", "x")
+	if err == nil {
+		t.Fatal("期限を過ぎたコマンドはエラーにする")
+	}
+	if time.Since(start) > 10*time.Second {
+		t.Fatalf("期限で打ち切られていない: %v", time.Since(start))
+	}
+
+	t.Setenv("FAKE_CLAUDE_MODE", "nooutput")
+	out, err := ExecWithTimeout(10*time.Second)(fake, "-p", "x")
+	if err != nil || !strings.Contains(string(out), "no output") {
+		t.Fatalf("期限内のコマンドは出力を返す: %q %v", out, err)
 	}
 }
