@@ -2,11 +2,14 @@ package service
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"harness-app/internal/runner"
 )
 
 func setReport(t *testing.T, f *fixture, enabled bool, clock string) {
@@ -122,6 +125,38 @@ func TestSaveSettingsRejectsBadReportTime(t *testing.T) {
 	c.DailyReportTime = "25:00"
 	if err := f.svc.SaveSettings(c); err == nil {
 		t.Fatal("不正な時刻は拒否")
+	}
+}
+
+func TestSaveSettingsValidatesModel(t *testing.T) {
+	cases := []struct {
+		model   string
+		wantErr bool
+	}{
+		{"", false},
+		{"claude-sonnet-4-5", false},
+		{"opus[1m]", false},
+		{"opus; rm -rf x", true},
+		{"a b", true},
+		{"$(id)", true},
+	}
+	for _, tc := range cases {
+		f := newFixture(t)
+		c := f.svc.Settings()
+		c.Model = tc.model
+		err := f.svc.SaveSettings(c)
+		if tc.wantErr {
+			if !errors.Is(err, runner.ErrInvalidModel) {
+				t.Fatalf("%q: ErrInvalidModel を返すべき: %v", tc.model, err)
+			}
+			if f.svc.Settings().Model == tc.model {
+				t.Fatalf("%q: 拒否した値を保持してはいけない", tc.model)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatalf("%q: 許可される値: %v", tc.model, err)
+		}
 	}
 }
 

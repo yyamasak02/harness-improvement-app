@@ -135,6 +135,9 @@ func (s *Service) SaveSettings(c config.Config) error {
 	if _, err := s.masker(c); err != nil {
 		return err
 	}
+	if err := runner.ValidateModel(c.Model); err != nil {
+		return err
+	}
 	if c.TimeoutSeconds <= 0 {
 		c.TimeoutSeconds = 300
 	}
