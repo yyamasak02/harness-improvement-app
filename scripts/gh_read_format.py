@@ -32,8 +32,31 @@ def block(text, author):
             % (author, warn, clean))
 
 
+def review_comments(lines):
+    count = 0
+    for raw in lines:
+        raw = raw.strip()
+        if not raw:
+            continue
+        try:
+            c = json.loads(raw)
+        except ValueError:
+            print("GitHub の応答を読めませんでした", file=sys.stderr)
+            sys.exit(1)
+        ca = c.get("author") or "?"
+        where = re.sub(r"[^\w./:-]", "_", "%s:%s" % (c.get("path") or "?", c.get("line") or "?"))
+        reply = "・返信先 id=%s" % c["in_reply_to_id"] if c.get("in_reply_to_id") else ""
+        print("\n## レビューコメント id=%s（%s%s・%s・%s）\n%s" % (c.get("id"), where, reply, ca, c.get("created_at") or "", block(c.get("body"), ca)))
+        count += 1
+    if count == 0:
+        print("行ごとのレビューコメントはありません")
+
+
 def main():
     mode = os.environ.get("MODE", "")
+    if mode == "review-comments":
+        review_comments(sys.stdin)
+        return
     if mode == "diff":
         a = os.environ.get("AUTHOR", "?")
         print(block(sys.stdin.read(), a))

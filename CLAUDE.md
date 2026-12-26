@@ -4,8 +4,9 @@ Claude Code のハーネス（CLAUDE.md・rules・メモリ・skills）を、`~/
 外部通信は `claude -p` の実行時のみ。外部共有機能は持たない。
 
 - 仕様: `docs/spec.md`、タスク: `docs/tasks.md`（常時ロードしない。実装・仕様確認の必要時に Read する）
-- 詳細ルール: `.claude/rules/`（safety / security / go / frontend / git-workflow / issues-labels / quality / session / release）、レビュー基準は `docs/review-guidelines.md`
+- 詳細ルール: `.claude/rules/`（safety / security / go / frontend / git-workflow / issues-labels / quality / session / release / writing）、レビュー基準は `docs/review-guidelines.md`
 - 手順の再現: `.claude/skills/`（`implement-task` / `quality-gate` / `fix-bug` / `verify` / `open-pr` / `create-issue` / `review-pr` / `request-approval` / `resume` / `release` / `scout` / `ux-review` / `refactor-campaign` / `parallel-work`）。issue が無いとき・大きな PR のマージ後は `scout`、独立した issue が 2 件以上あれば `parallel-work`（並列実行）。タスク実装は必ず `implement-task` に従う
+- **サブエージェントのモデルは役割で使い分ける**（Opus 一辺倒にしない）: 設計・境界の評価・独立レビュー＝opus、実装・観点別レビュー・リファクタ＝sonnet、検索・一覧・数え上げ＝haiku（`docs/decisions.md` 2026-12-09）
 - **実装は worktree で行い、メインの作業ツリーは main のまま保つ（既定）。** `status.sh` の「次にすべきこと」が `parallel-work で #A #B` / worktree での着手を示したら、ユーザーの指示や確認を待たずに従う
 
 ## セッション開始・再開時
@@ -56,3 +57,4 @@ Claude Code のハーネス（CLAUDE.md・rules・メモリ・skills）を、`~/
 
 ## 規約
 - UI 文言は日本語。コミットメッセージは日本語＋プレフィックス（feat/fix/chore/test/docs）。
+- 日本語の文章（会話の回答・ドキュメント・issue / PR の本文・コミットメッセージ・UI 文言）は `.claude/rules/writing.md` に従う。

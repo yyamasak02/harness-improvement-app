@@ -133,3 +133,7 @@ export function SettingsStatus() {
 export function Version() {
   return window['go']['main']['App']['Version']();
 }
+
+export function WSLStatus() {
+  return window['go']['main']['App']['WSLStatus']();
+}

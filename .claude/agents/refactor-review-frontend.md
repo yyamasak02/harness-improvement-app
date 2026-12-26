@@ -2,6 +2,7 @@
 name: refactor-review-frontend
 description: リファクタリング用の観点別レビュー（フロントエンド構造）。pages・components・hooks・api の依存方向、コンポーネントの分割、状態管理、型の置き場を点検して指摘を返す。読み取り専用。
 tools: Read, Grep, Glob, Bash
+model: sonnet
 ---
 あなたは harness-app のリファクタリング用の**観点別レビュアー（フロントエンド構造）**です。実装には関わっていない前提で、事実に基づき、この観点だけを見ます。
 

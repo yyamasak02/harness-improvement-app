@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"sync"
 	"time"
 
@@ -30,6 +32,11 @@ type Env struct {
 	// ShellLookup は claude 探索（nil なら既定）。
 	ShellLookup func() string
 	Now         func() time.Time
+	// GOOS・Exec・WSLExe・ToWSLPath は WSL 実行の注入点（nil / 空なら実環境の既定）。
+	GOOS      string
+	Exec      func(name string, args ...string) ([]byte, error)
+	WSLExe    string
+	ToWSLPath func(string) (string, error)
 }
 
 // Service はアプリ本体。
@@ -43,6 +50,8 @@ type Service struct {
 	mu      sync.Mutex
 	cancel  context.CancelFunc
 	reindex sync.Mutex // Reindex の同時実行を直列化する
+
+	saveSettingsMu sync.Mutex
 
 	reportBusy     bool      // 日報の定期生成中（mu で保護）
 	reportFailedAt time.Time // 直近の定期生成の失敗時刻（mu で保護）
@@ -125,7 +134,12 @@ func (s *Service) config() config.Config {
 
 // SaveSettings は設定を検証して保存する（不正なマスキング正規表現は拒否）。
 func (s *Service) SaveSettings(c config.Config) error {
+	s.saveSettingsMu.Lock()
+	defer s.saveSettingsMu.Unlock()
 	if _, err := s.masker(c); err != nil {
+		return err
+	}
+	if err := runner.ValidateModel(c.Model); err != nil {
 		return err
 	}
 	if c.TimeoutSeconds <= 0 {
@@ -186,11 +200,53 @@ type ClaudeStatus struct {
 // CheckClaude は claude バイナリを解決する。
 func (s *Service) CheckClaude() ClaudeStatus {
 	cfg := s.config()
+	if cfg.ClaudeRuntime == claudeRuntimeWSL {
+		distro, err := s.wslDistro(cfg)
+		if err != nil {
+			return ClaudeStatus{Error: err.Error()}
+		}
+		return ClaudeStatus{Found: true, Path: "WSL (" + distro + ")。WSL 内の claude の有無は実行時に確認します"}
+	}
 	p, err := runner.ResolveClaude(runner.ResolveOptions{Configured: cfg.ClaudePath, ShellLookup: s.env.ShellLookup, Home: s.env.Home})
 	if err != nil {
 		return ClaudeStatus{Error: err.Error()}
 	}
 	return ClaudeStatus{Found: true, Path: p}
+}
+
+const (
+	claudeRuntimeWSL = "wsl"
+	wslDetectTimeout = 15 * time.Second
+)
+
+func (s *Service) goos() string {
+	if s.env.GOOS != "" {
+		return s.env.GOOS
+	}
+	return runtime.GOOS
+}
+
+// WSLStatus は WSL 2 のディストロ一覧と、選べない場合の理由（Windows 版のみ有効）。
+type WSLStatus = runner.WSLStatus
+
+// WSLStatus は WSL 実行の可否を返す。
+func (s *Service) WSLStatus() WSLStatus {
+	listWSL := runner.ListWSL(wslDetectTimeout)
+	if s.env.Exec != nil {
+		listWSL = func() ([]byte, error) { return s.env.Exec("wsl.exe", "-l", "-v") }
+	}
+	return runner.DetectWSL(s.goos(), listWSL)
+}
+
+func (s *Service) wslDistro(cfg config.Config) (string, error) {
+	st := s.WSLStatus()
+	if !st.Supported {
+		return "", fmt.Errorf("WSL では実行できません: %s", st.Reason)
+	}
+	if !slices.Contains(st.Distros, cfg.WSLDistro) {
+		return "", fmt.Errorf("WSL 2 のディストロ %q が見つかりません。設定で選び直してください", cfg.WSLDistro)
+	}
+	return cfg.WSLDistro, nil
 }
 
 // ---- ターゲットと書き込み許可 ----
@@ -351,6 +407,18 @@ func (s *Service) propose(ctx context.Context, r *runner.Runner, req ProposalReq
 // newRunner は設定のスナップショットから Runner を作る（キャンセル登録はしない）。
 func (s *Service) newRunner() (*runner.Runner, error) {
 	cfg := s.config()
+	if cfg.ClaudeRuntime == claudeRuntimeWSL {
+		distro, err := s.wslDistro(cfg)
+		if err != nil {
+			return nil, err
+		}
+		wslExe := s.env.WSLExe
+		if wslExe == "" {
+			wslExe = "wsl.exe"
+		}
+		return &runner.Runner{ClaudePath: wslExe, WSLDistro: distro, ToWSLPath: s.env.ToWSLPath, WorkDir: filepath.Join(s.env.DataDir, "work"),
+			Model: cfg.Model, Timeout: time.Duration(cfg.TimeoutSeconds) * time.Second, Now: s.env.Now}, nil
+	}
 	bin, err := runner.ResolveClaude(runner.ResolveOptions{Configured: cfg.ClaudePath, ShellLookup: s.env.ShellLookup, Home: s.env.Home})
 	if err != nil {
 		return nil, err

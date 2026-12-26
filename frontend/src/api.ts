@@ -36,6 +36,7 @@ export interface Api {
   getBackup(id: string): Promise<T.BackupEntry>
   rollback(id: string): Promise<T.Manifest>
   checkClaude(): Promise<T.ClaudeStatus>
+  wslStatus(): Promise<T.WSLStatus>
   openDataDir(): Promise<void>
   /** アプリのバージョン（wails.json 由来。通信なし）。 */
   version(): Promise<string>
@@ -76,6 +77,7 @@ export const wailsApi: Api = {
   getBackup: (id) => cast(App.GetBackup(id)),
   rollback: (id) => cast(App.Rollback(id)),
   checkClaude: () => cast(App.CheckClaude()),
+  wslStatus: () => cast(App.WSLStatus()),
   openDataDir: () => App.OpenDataDir(),
   version: () => App.Version(),
   onEvent: (name, cb) => EventsOn(name, cb),

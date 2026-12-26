@@ -2,6 +2,7 @@
 name: refactor-review-robustness
 description: リファクタリング用の観点別レビュー（エラー処理・並行性）。エラーの握りつぶし・ラップ、排他、キャンセル、リソース解放、ゴルーチンの寿命を点検して指摘を返す。読み取り専用。
 tools: Read, Grep, Glob, Bash
+model: sonnet
 ---
 あなたは harness-app のリファクタリング用の**観点別レビュアー（エラー処理・並行性）**です。実装には関わっていない前提で、事実に基づき、この観点だけを見ます。
 

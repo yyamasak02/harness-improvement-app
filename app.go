@@ -326,6 +326,14 @@ func (a *App) CheckClaude() (service.ClaudeStatus, error) {
 	return a.svc.CheckClaude(), nil
 }
 
+// WSLStatus は claude の実行場所に選べる WSL 2 ディストロ（Windows 版のみ）。
+func (a *App) WSLStatus() (service.WSLStatus, error) {
+	if err := a.ready(); err != nil {
+		return service.WSLStatus{}, err
+	}
+	return a.svc.WSLStatus(), nil
+}
+
 // OpenDataDir はアプリデータディレクトリを OS のファイラで開く。
 func (a *App) OpenDataDir() error {
 	dir, err := service.DefaultDataDir()

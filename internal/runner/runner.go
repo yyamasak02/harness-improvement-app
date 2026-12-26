@@ -52,6 +52,10 @@ type Runner struct {
 	// Env は claude に追加する環境変数（"KEY=VALUE"）。空なら親プロセスの環境をそのまま引き継ぐ（従来どおり）。
 	// 指定時は親の環境に追記する（同名キーは Env が優先）。テストが t.Setenv に頼らず FakeClaude を制御するために使う。
 	Env []string
+	// WSLDistro が空でなければ、ClaudePath（wsl.exe）経由で WSL 内の claude を実行する。
+	WSLDistro string
+	// ToWSLPath はジョブディレクトリの WSL パス変換（nil なら ToWSLPath）。
+	ToWSLPath func(string) (string, error)
 	// Now はジョブ ID に使う現在時刻の注入点。nil なら time.Now。
 	Now func() time.Time
 }
@@ -126,7 +130,11 @@ func (r *Runner) execute(ctx context.Context, promptText string, in any) (*Resul
 	cctx, cancel := context.WithTimeout(ctx, effectiveTimeout(r.Timeout))
 	defer cancel()
 
-	cmd := exec.CommandContext(cctx, r.ClaudePath, buildArgs(promptText, r.Model)...)
+	name, args, err := r.command(dir, promptText)
+	if err != nil {
+		return nil, err
+	}
+	cmd := exec.CommandContext(cctx, name, args...)
 	cmd.Dir = dir
 	if len(r.Env) > 0 {
 		cmd.Env = append(os.Environ(), r.Env...)
@@ -147,6 +155,25 @@ func (r *Runner) execute(ctx context.Context, promptText string, in any) (*Resul
 		return res, err
 	}
 	return res, nil
+}
+
+func (r *Runner) command(dir, promptText string) (string, []string, error) {
+	if err := ValidateModel(r.Model); err != nil {
+		return "", nil, err
+	}
+	args := buildArgs(promptText, r.Model)
+	if r.WSLDistro == "" {
+		return r.ClaudePath, args, nil
+	}
+	conv := r.ToWSLPath
+	if conv == nil {
+		conv = ToWSLPath
+	}
+	wslDir, err := conv(dir)
+	if err != nil {
+		return "", nil, fmt.Errorf("ジョブディレクトリ: %w", err)
+	}
+	return r.ClaudePath, WSLCommand(r.WSLDistro, wslDir, args), nil
 }
 
 // defaultTimeout は Runner.Timeout が 0 以下のときの上限。
