@@ -17,7 +17,7 @@ GO_TYPE_WORDS = {"struct", "interface"}
 TS_DIRECTIVE = re.compile(r"eslint-(disable|enable)|@ts-expect-error|^///\s*<reference\s")
 HASH_DIRECTIVE = {"py": re.compile(r"^#\s*(noqa\b|type:\s*ignore\b)"), "sh": re.compile(r"^#\s*shellcheck\s")}
 HEREDOC = re.compile(r"<<(-?)\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2")
-REASON = re.compile(r"^(//|#)\s*理由[:：]")
+REASON = re.compile(r"^(//|#)\s*理由[:：]\s*\S")
 LINE_COMMENT = re.compile(r"^(//(?!/)|#)")
 DECL_COMMENT_MAX = 60
 GO_DECL = re.compile(r"^(func|type)\s")
@@ -28,7 +28,7 @@ TS_DECL = re.compile(r"^\s*(export\s+)?(default\s+)?(declare\s+)?(abstract\s+)?(
                      r"(const|let)\s+[\w$]+\s*(:[^=]+)?=\s*(async\s+)?"
                      r"(function\b|(<[^>]*>\s*)?\([^)]*\)\s*(:\s*[^=]+)?=>|[\w$]+\s*=>))")
 TS_METHOD = re.compile(r"^\s*((public|private|protected|static|readonly|async|override|get|set)\s+)*"
-                       r"(?!(if|for|while|switch|catch|return|function)\b)[\w$#]+\s*(<[^>]*>)?\s*\(.*\)"
+                       r"(?!(if|for|while|switch|catch|return|function)\b)[\w$#]+\s*(<[^>]*>)?\s*\([^()]*\)"
                        r"\s*(:\s*[^={]+)?\{\s*$")
 PY_DECL = re.compile(r"^\s*(@|(async\s+)?def\s|class\s)")
 SH_DECL = re.compile(r"^\s*(function\s+[\w-]+|[\w-]+\s*\(\)\s*)")

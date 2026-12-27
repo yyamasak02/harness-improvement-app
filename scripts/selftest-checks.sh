@@ -898,6 +898,10 @@ printf 'export function f() {\n  // 計算の説明\n  const x = (1 + 2)\n  // �
 paren_out=$(bash scripts/check-comments.sh files "$cm/decl_paren.ts" 2>&1)
 case "$paren_out" in *":2: "*) echo "ok: TS の ( で始まる値の定数を関数の宣言と扱わない" ;; *) echo "NG: TS の ( で始まる値の定数の直前のコメントを検出できていません"; fail=1 ;; esac
 case "$paren_out" in *":4: "*) echo "NG: TS の型引数付きのアロー関数の宣言コメントを誤検出"; fail=1 ;; *) echo "ok: TS の型引数付きのアロー関数の宣言コメントは許可" ;; esac
+printf 'export function f() {\n  // タイマーの説明\n  setTimeout(function () {\n  }, 1)\n  // 理由:\n  return 1\n}\n' > "$cm/decl_call.ts"
+call_out=$(bash scripts/check-comments.sh files "$cm/decl_call.ts" 2>&1)
+case "$call_out" in *":2: "*) echo "ok: TS の関数を渡す呼び出しをメソッドの宣言と扱わない" ;; *) echo "NG: TS の関数を渡す呼び出しの直前のコメントを検出できていません"; fail=1 ;; esac
+case "$call_out" in *":5: "*) echo "ok: 本文が空の 理由: を拒否" ;; *) echo "NG: 本文が空の 理由: を検出できていません"; fail=1 ;; esac
 printf '/** JSDoc 形式 */\nexport function f() {}\n' > "$cm/decl_block.ts"
 expect_comment "TS の宣言の直前のブロックコメント" "$cm/decl_block.ts"
 printf '#!/usr/bin/env bash\necho a # 末尾\n' > "$cm/trailing.sh"
