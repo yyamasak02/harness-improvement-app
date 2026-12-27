@@ -906,6 +906,8 @@ printf 'export function f() {\n  // タイマーの説明\n  setTimeout(function
 call_out=$(bash scripts/check-comments.sh files "$cm/decl_call.ts" 2>&1)
 case "$call_out" in *":2: "*) echo "ok: TS の関数を渡す呼び出しをメソッドの宣言と扱わない" ;; *) echo "NG: TS の関数を渡す呼び出しの直前のコメントを検出できていません"; fail=1 ;; esac
 case "$call_out" in *":5: "*) echo "ok: 本文が空の 理由: を拒否" ;; *) echo "NG: 本文が空の 理由: を検出できていません"; fail=1 ;; esac
+printf 'export interface Api {\n  // send は 1 件送信します。\n  send(id: string): Promise<void>;\n  // list は一覧を返します。\n  list?<T>(): T[]\n}\n' > "$cm/decl_sig.ts"
+expect_no_comment "TS の interface のメソッドシグネチャの宣言コメント" "$cm/decl_sig.ts"
 printf '/** JSDoc 形式 */\nexport function f() {}\n' > "$cm/decl_block.ts"
 expect_comment "TS の宣言の直前のブロックコメント" "$cm/decl_block.ts"
 printf '#!/usr/bin/env bash\necho a # 末尾\n' > "$cm/trailing.sh"
@@ -949,6 +951,8 @@ class Check:
         return x
 PY
 expect_no_comment "py の宣言の 1 行コメント（シバンの直後・デコレータ付き）と理由のコメント" "$cm/decl_allowed.py"
+printf 'x = (a\n     # 行列積の説明\n     @ b)\n' > "$cm/decl_matmul.py"
+expect_comment "py の行列積の @ の直前のコメント（デコレータではない）" "$cm/decl_matmul.py"
 printf 'def f():\n    # 処理の説明\n    return 1\n' > "$cm/decl_body.py"
 expect_comment "py の関数本体のコメント（宣言ではない）" "$cm/decl_body.py"
 cat > "$cm/decl_allowed.sh" <<'SH'

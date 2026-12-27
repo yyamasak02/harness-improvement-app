@@ -31,7 +31,8 @@ TS_DECL = re.compile(r"^\s*(export\s+)?(default\s+)?(declare\s+)?(abstract\s+)?(
 TS_METHOD = re.compile(r"^\s*((public|private|protected|static|readonly|async|override|get|set)\s+)*"
                        r"(?!(if|for|while|switch|catch|return|function)\b)[\w$#]+\s*(<[^>]*>)?\s*\([^()]*\)"
                        r"\s*(:\s*[^={]+)?\{\s*$")
-PY_DECL = re.compile(r"^\s*(@|(async\s+)?def\s|class\s)")
+PY_DECL = re.compile(r"^\s*(@[A-Za-z_][\w.]*(\(.*)?\s*$|(async\s+)?def\s|class\s)")
+TS_SIGNATURE = re.compile(r"^\s*(readonly\s+)?[\w$]+\??\s*(<[^>]*>)?\s*\([^()]*\)\s*:\s*[^=;{]+;?\s*$")
 SH_DECL = re.compile(r"^\s*(function\s+[\w-]+|[\w-]+\s*\(\)\s*)")
 GUIDE = ("このコメントは許可されていません（#242・#292）。許可: 関数・メソッド・型・クラスの宣言の直前の 1 行コメント"
          f"（{DECL_COMMENT_MAX} 文字以内・処理の概要だけ。Go は // の後に空白を入れる）、`理由:` で始まるコメント（仕様上の理由）、"
@@ -274,7 +275,7 @@ def is_decl_line(lang, line, lines, line_kinds):
             return bool(GO_IFACE_METHOD.match(src))
         return kind == "decl:type" and bool(GO_GROUP_TYPE.match(src))
     if lang == "ts":
-        return bool(TS_DECL.match(src) or TS_METHOD.match(src))
+        return bool(TS_DECL.match(src) or TS_METHOD.match(src) or TS_SIGNATURE.match(src))
     if lang == "py":
         return bool(PY_DECL.match(src))
     return bool(SH_DECL.match(src))
