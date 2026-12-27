@@ -22,7 +22,8 @@ LINE_COMMENT = re.compile(r"^(//(?!/)|#)")
 DECL_COMMENT_MAX = 60
 GO_DECL = re.compile(r"^(func|type)\s")
 GO_IFACE_METHOD = re.compile(r"^\s+[A-Za-z_]\w*\s*\(")
-GO_GROUP_TYPE = re.compile(r"^\s+[A-Za-z_]\w*\s+(struct|interface)\b")
+GO_GROUP_TYPE = re.compile(r"^\s+[A-Za-z_]\w*(\[[^\]]*\])?\s*=?\s*\S")
+GO_PRAGMA = re.compile(r"^//(?!\s)\S")
 TS_DECL = re.compile(r"^\s*(export\s+)?(default\s+)?(declare\s+)?(abstract\s+)?(async\s+)?"
                      r"(function\b|class\b|interface\b|enum\b|type\s+[\w$]+[^=]*=|"
                      r"(const|let)\s+[\w$]+\s*(:[^=]+)?=\s*(async\s+)?"
@@ -294,6 +295,8 @@ def exempt_prev(lang, line, lines):
 
 def decl_comment_allowed(lang, line, text, lines, comment_lines, line_kinds):
     m = LINE_COMMENT.match(text)
+    if lang == "go" and GO_PRAGMA.match(text):
+        return False
     if not m or line not in comment_lines or (line - 1 in comment_lines and not exempt_prev(lang, line - 1, lines)):
         return False
     body = text[len(m.group(0)):].strip()
