@@ -34,7 +34,7 @@ TS_METHOD = re.compile(r"^\s*((public|private|protected|static|readonly|async|ov
 PY_DECL = re.compile(r"^\s*(@|(async\s+)?def\s|class\s)")
 SH_DECL = re.compile(r"^\s*(function\s+[\w-]+|[\w-]+\s*\(\)\s*)")
 GUIDE = ("このコメントは許可されていません（#242・#292）。許可: 関数・メソッド・型・クラスの宣言の直前の 1 行コメント"
-         f"（{DECL_COMMENT_MAX} 文字以内・処理の概要だけ）、`理由:` で始まるコメント（仕様上の理由）、"
+         f"（{DECL_COMMENT_MAX} 文字以内・処理の概要だけ。Go は // の後に空白を入れる）、`理由:` で始まるコメント（仕様上の理由）、"
          "Go のエクスポート識別子・package の doc コメント、指示子"
          "（//go:build・//go:embed・//go:generate・//nolint・eslint-disable・@ts-expect-error・/// <reference>・"
          "# noqa・# type: ignore・# shellcheck）、シバン、privacy-allow:。仕様は docs/spec.md に書くこと")
