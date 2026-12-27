@@ -17,9 +17,24 @@ GO_TYPE_WORDS = {"struct", "interface"}
 TS_DIRECTIVE = re.compile(r"eslint-(disable|enable)|@ts-expect-error|^///\s*<reference\s")
 HASH_DIRECTIVE = {"py": re.compile(r"^#\s*(noqa\b|type:\s*ignore\b)"), "sh": re.compile(r"^#\s*shellcheck\s")}
 HEREDOC = re.compile(r"<<(-?)\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2")
-GUIDE = ("コメントは禁止です（#242）。許可: Go のエクスポート識別子・package の doc コメント、指示子"
+REASON = re.compile(r"^(//|#)\s*理由[:：]")
+LINE_COMMENT = re.compile(r"^(//(?!/)|#)")
+DECL_COMMENT_MAX = 60
+GO_DECL = re.compile(r"^(func|type)\s")
+GO_MEMBER_DECL_LINE = re.compile(r"^\s+[A-Za-z_]\w*\s*(\(|\s+(struct|interface)\b)")
+TS_DECL = re.compile(r"^\s*(export\s+)?(default\s+)?(declare\s+)?(abstract\s+)?(async\s+)?"
+                     r"(function\b|class\b|interface\b|enum\b|type\s+[\w$]+[^=]*=|"
+                     r"(const|let)\s+[\w$]+\s*(:[^=]+)?=\s*(async\s*)?(\(|function\b|<|[\w$]+\s*=>))")
+TS_METHOD = re.compile(r"^\s*((public|private|protected|static|readonly|async|override|get|set)\s+)*"
+                       r"(?!(if|for|while|switch|catch|return|function)\b)[\w$#]+\s*(<[^>]*>)?\s*\(.*\)"
+                       r"\s*(:\s*[^={]+)?\{\s*$")
+PY_DECL = re.compile(r"^\s*(@|(async\s+)?def\s|class\s)")
+SH_DECL = re.compile(r"^\s*(function\s+[\w-]+|[\w-]+\s*\(\)\s*)")
+GUIDE = ("このコメントは許可されていません（#242・#292）。許可: 関数・メソッド・型・クラスの宣言の直前の 1 行コメント"
+         f"（{DECL_COMMENT_MAX} 文字以内・処理の概要だけ）、`理由:` で始まるコメント（仕様上の理由）、"
+         "Go のエクスポート識別子・package の doc コメント、指示子"
          "（//go:build・//go:embed・//go:generate・//nolint・eslint-disable・@ts-expect-error・/// <reference>・"
-         "# noqa・# type: ignore・# shellcheck）、シバン、privacy-allow:。説明は命名・関数分割・docs に移すこと")
+         "# noqa・# type: ignore・# shellcheck）、シバン、privacy-allow:。仕様は docs/spec.md に書くこと")
 
 
 def lang_of(path):
@@ -240,8 +255,37 @@ def go_doc_allowed(line, lines, comment_lines, line_kinds):
     return kind == "decl" and bool(GO_MEMBER_DECL.match(lines[k]))
 
 
+def is_decl_line(lang, line, lines, line_kinds):
+    if line > len(lines):
+        return False
+    src = lines[line - 1]
+    if lang == "go":
+        kind = line_kind(line_kinds, line)
+        if kind == "top":
+            return bool(GO_DECL.match(src))
+        return kind == "decl" and bool(GO_MEMBER_DECL_LINE.match(src))
+    if lang == "ts":
+        return bool(TS_DECL.match(src) or TS_METHOD.match(src))
+    if lang == "py":
+        return bool(PY_DECL.match(src))
+    return bool(SH_DECL.match(src))
+
+
+def decl_comment_allowed(lang, line, text, lines, comment_lines, line_kinds):
+    m = LINE_COMMENT.match(text)
+    prev_is_shebang = line == 2 and lines[0].startswith("#!")
+    if not m or line not in comment_lines or (line - 1 in comment_lines and not prev_is_shebang):
+        return False
+    body = text[len(m.group(0)):].strip()
+    if not body or len(body) > DECL_COMMENT_MAX:
+        return False
+    return is_decl_line(lang, line + 1, lines, line_kinds)
+
+
 def allowed(lang, line, text, lines, comment_lines, line_kinds):
-    if "privacy-allow:" in text:
+    if "privacy-allow:" in text or REASON.match(text):
+        return True
+    if decl_comment_allowed(lang, line, text, lines, comment_lines, line_kinds):
         return True
     if lang in ("sh", "py") and line == 1 and text.startswith("#!"):
         return True
