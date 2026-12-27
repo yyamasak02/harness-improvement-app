@@ -777,8 +777,42 @@ expect_no_comment() {
   local name="$1" file="$2" out
   out=$(bash scripts/check-comments.sh files "$file" 2>&1) && echo "ok: $name" || { echo "NG: $name を誤検出"; printf '%s\n' "$out" | sed 's/^/  /'; fail=1; }
 }
-printf 'package x\n\n// helper は内部用。\nfunc helper() {}\n' > "$cm/unexported.go"
-expect_comment "Go の非公開関数のコメント" "$cm/unexported.go"
+printf 'package x\n\n// helper は内部用。\n// 2 行目の説明。\nfunc helper() {}\n' > "$cm/unexported.go"
+expect_comment "Go の非公開関数の 2 行以上のコメント" "$cm/unexported.go"
+printf 'package x\n\n// %s\nfunc helper() {}\n' "$(printf 'あ%.0s' $(seq 61))" > "$cm/decl_long.go"
+expect_comment "Go の宣言コメントが 60 文字を超える" "$cm/decl_long.go"
+printf 'package x\n\n// %s\nfunc helper() {}\n' "$(printf 'あ%.0s' $(seq 60))" > "$cm/decl_60.go"
+expect_no_comment "Go の宣言コメントが 60 文字ちょうど" "$cm/decl_60.go"
+printf 'package x\n\nvar (\n\t// 値の説明\n\tv struct{ A int }\n)\n' > "$cm/decl_vargroup.go"
+printf 'package x\n\n//go:noescape\nfunc asm(p *int)\n' > "$cm/decl_pragma.go"
+expect_comment "Go の許可リストに無いコンパイラ指示子（//go:noescape）" "$cm/decl_pragma.go"
+printf 'package x\n\ntype (\n\t// ID は識別子です。\n\tid string\n\t// list は一覧です。\n\tlist[T any] []T\n)\n' > "$cm/decl_typegroup.go"
+expect_no_comment "Go の type グループ内の型（struct・interface 以外）の宣言コメント" "$cm/decl_typegroup.go"
+expect_comment "Go の var グループの変数の直前のコメント" "$cm/decl_vargroup.go"
+printf 'package x\n\ntype t struct {\n\t// フィールドの説明\n\tin struct{ A int }\n\t// メソッド風のフィールド\n\tf func()\n}\n' > "$cm/decl_field.go"
+expect_comment "Go の構造体のフィールドの直前のコメント" "$cm/decl_field.go"
+printf 'package x\n\n// 一時的な値。\nvar v = 1\n' > "$cm/decl_var.go"
+expect_comment "Go の変数の直前の 1 行コメント（関数・型の宣言ではない）" "$cm/decl_var.go"
+cat > "$cm/decl_allowed.go" <<'GO'
+package x
+
+// helper は通知を送信します。
+func helper() {}
+
+// sender は送信の窓口です。
+type sender interface {
+	// send は 1 件送信します。
+	send() error
+}
+
+// run は処理を実行します。
+func (s *impl) run() {
+	x := 1 // 理由: 外部 API が 1 件ずつの送信しか受け付けない
+	// 理由: 外部サービスの仕様でバッチ送信できない
+	_ = x
+}
+GO
+expect_no_comment "Go の宣言の 1 行コメントと理由のコメント" "$cm/decl_allowed.go"
 printf 'package x\n\nfunc F() int {\n\tx := 1 // 末尾\n\treturn x\n}\n' > "$cm/trailing.go"
 expect_comment "Go の行末コメント" "$cm/trailing.go"
 printf 'package x\n\n/* ブロック */\nvar v = 1\n' > "$cm/block.go"
@@ -838,6 +872,44 @@ const n: number = "s"
 export const C = () => <div className="a">t</div>
 TS
 expect_no_comment "TS の許可対象（指示子・文字列・正規表現・テンプレート・JSX）" "$cm/allowed.tsx"
+cat > "$cm/decl_allowed.tsx" <<'TS'
+// publishNotify は通知を送信します。
+export async function publishNotify(): Promise<void> {}
+
+// Notifier は通知の窓口です。
+export interface Notifier { send(): void }
+
+// useThing は状態を返します。
+export const useThing = () => 1
+
+// Sender は送信を担当します。
+class Sender {
+  // send は 1 件送信します。
+  async send(id: string): Promise<void> {
+    // 理由: 外部サービスの仕様で 1 件ずつ送信する
+    await publishNotify()
+  }
+}
+
+// Props は画面の入力です。
+type Props = { a: number }
+export const C = (p: Props) => <div>{p.a}{String(new Sender())}</div>
+TS
+expect_no_comment "TS の宣言の 1 行コメントと理由のコメント" "$cm/decl_allowed.tsx"
+printf 'export function f() {\n  // 処理の説明\n  if (true) {\n    return\n  }\n}\n' > "$cm/decl_if.ts"
+expect_comment "TS の if の直前のコメント（宣言ではない）" "$cm/decl_if.ts"
+printf 'export function f() {\n  // 計算の説明\n  const x = (1 + 2)\n  // 型引数の説明\n  const y = <T,>(v: T) => v\n  return [x, y]\n}\n' > "$cm/decl_paren.ts"
+paren_out=$(bash scripts/check-comments.sh files "$cm/decl_paren.ts" 2>&1)
+case "$paren_out" in *":2: "*) echo "ok: TS の ( で始まる値の定数を関数の宣言と扱わない" ;; *) echo "NG: TS の ( で始まる値の定数の直前のコメントを検出できていません"; fail=1 ;; esac
+case "$paren_out" in *":4: "*) echo "NG: TS の型引数付きのアロー関数の宣言コメントを誤検出"; fail=1 ;; *) echo "ok: TS の型引数付きのアロー関数の宣言コメントは許可" ;; esac
+printf 'export function f() {\n  // タイマーの説明\n  setTimeout(function () {\n  }, 1)\n  // 理由:\n  return 1\n}\n' > "$cm/decl_call.ts"
+call_out=$(bash scripts/check-comments.sh files "$cm/decl_call.ts" 2>&1)
+case "$call_out" in *":2: "*) echo "ok: TS の関数を渡す呼び出しをメソッドの宣言と扱わない" ;; *) echo "NG: TS の関数を渡す呼び出しの直前のコメントを検出できていません"; fail=1 ;; esac
+case "$call_out" in *":5: "*) echo "ok: 本文が空の 理由: を拒否" ;; *) echo "NG: 本文が空の 理由: を検出できていません"; fail=1 ;; esac
+printf 'export interface Api {\n  // send は 1 件送信します。\n  send(id: string): Promise<void>;\n  // list は一覧を返します。\n  list?<T>(): T[]\n}\n' > "$cm/decl_sig.ts"
+expect_no_comment "TS の interface のメソッドシグネチャの宣言コメント" "$cm/decl_sig.ts"
+printf '/** JSDoc 形式 */\nexport function f() {}\n' > "$cm/decl_block.ts"
+expect_comment "TS の宣言の直前のブロックコメント" "$cm/decl_block.ts"
 printf '#!/usr/bin/env bash\necho a # 末尾\n' > "$cm/trailing.sh"
 expect_comment "sh の行末コメント" "$cm/trailing.sh"
 printf '#!/usr/bin/env bash\n# 説明\necho a\n' > "$cm/line.sh"
@@ -862,13 +934,45 @@ s = "#" + '#' + """
 """
 PY
 expect_no_comment "py の許可対象（シバン・noqa・文字列）" "$cm/allowed.py"
+cat > "$cm/decl_allowed.py" <<'PY'
+#!/usr/bin/env python3
+# load は設定を読み込みます。
+def load():
+    # 理由: 外部ツールの出力が改行を含まないため 1 行ずつ読む
+    return 1
+
+
+# Check は検査の基底クラスです。
+@dataclass
+class Check:
+    # run は検査を実行します。
+    async def run(self):
+        x = 1  # 理由: 外部 API の仕様
+        return x
+PY
+expect_no_comment "py の宣言の 1 行コメント（シバンの直後・デコレータ付き）と理由のコメント" "$cm/decl_allowed.py"
+printf 'x = (a\n     # 行列積の説明\n     @ b)\n' > "$cm/decl_matmul.py"
+expect_comment "py の行列積の @ の直前のコメント（デコレータではない）" "$cm/decl_matmul.py"
+printf 'def f():\n    # 処理の説明\n    return 1\n' > "$cm/decl_body.py"
+expect_comment "py の関数本体のコメント（宣言ではない）" "$cm/decl_body.py"
+cat > "$cm/decl_allowed.sh" <<'SH'
+#!/usr/bin/env bash
+# shellcheck disable=SC2317
+# usage は使い方を表示します。
+usage() { echo u; }
+# main は処理を実行します。
+function main {
+  usage # 理由: 引数が無いときも案内を出す
+}
+SH
+expect_no_comment "sh の宣言の 1 行コメント（指示子の直後を含む）と理由のコメント" "$cm/decl_allowed.sh"
 cr="$tmp/cr"; mkdir -p "$cr"; csh="$PWD/scripts/check-comments.sh"
 (
   cd "$cr" && git init -q -b main && git config user.email t@example.com && git config user.name t
-  printf 'package x\n\n// old は既存のコメント。\nfunc old() {}\n' > a.go && git add -A && git commit -qm "chore: base"
-  printf 'package x\n\n// old は既存のコメント。\nfunc old() {}\n\nfunc added() {}\n' > a.go && git add a.go
+  printf 'package x\n\nfunc old() {\n\t// 既存の説明\n}\n' > a.go && git add -A && git commit -qm "chore: base"
+  printf 'package x\n\nfunc old() {\n\t// 既存の説明\n}\n\nfunc added() {}\n' > a.go && git add a.go
   bash "$csh" staged >/dev/null 2>&1 && echo "ok: staged は既存のコメントでは落ちない" || { echo "NG: 既存のコメントで落ちた"; exit 1; }
-  printf 'package x\n\n// old は既存のコメント。\nfunc old() {}\n\n// added は新しいコメント。\nfunc added() {}\n' > a.go && git add a.go
+  printf 'package x\n\nfunc old() {\n\t// 既存の説明\n}\n\nfunc added() {\n\t// 追加した説明\n}\n' > a.go && git add a.go
   if bash "$csh" staged >/dev/null 2>&1; then echo "NG: 追加したコメントを staged で検出できていません"; exit 1; else echo "ok: 追加したコメントを staged で検出"; fi
   git commit -qm "feat: add"
   if bash "$csh" range HEAD~1 >/dev/null 2>&1; then echo "NG: range で追加したコメントを検出できていません"; exit 1; else echo "ok: range で追加したコメントを検出"; fi
