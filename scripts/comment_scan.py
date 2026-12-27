@@ -21,10 +21,12 @@ REASON = re.compile(r"^(//|#)\s*理由[:：]")
 LINE_COMMENT = re.compile(r"^(//(?!/)|#)")
 DECL_COMMENT_MAX = 60
 GO_DECL = re.compile(r"^(func|type)\s")
-GO_MEMBER_DECL_LINE = re.compile(r"^\s+[A-Za-z_]\w*\s*(\(|\s+(struct|interface)\b)")
+GO_IFACE_METHOD = re.compile(r"^\s+[A-Za-z_]\w*\s*\(")
+GO_GROUP_TYPE = re.compile(r"^\s+[A-Za-z_]\w*\s+(struct|interface)\b")
 TS_DECL = re.compile(r"^\s*(export\s+)?(default\s+)?(declare\s+)?(abstract\s+)?(async\s+)?"
                      r"(function\b|class\b|interface\b|enum\b|type\s+[\w$]+[^=]*=|"
-                     r"(const|let)\s+[\w$]+\s*(:[^=]+)?=\s*(async\s*)?(\(|function\b|<|[\w$]+\s*=>))")
+                     r"(const|let)\s+[\w$]+\s*(:[^=]+)?=\s*(async\s+)?"
+                     r"(function\b|(<[^>]*>\s*)?\([^)]*\)\s*(:\s*[^=]+)?=>|[\w$]+\s*=>))")
 TS_METHOD = re.compile(r"^\s*((public|private|protected|static|readonly|async|override|get|set)\s+)*"
                        r"(?!(if|for|while|switch|catch|return|function)\b)[\w$#]+\s*(<[^>]*>)?\s*\(.*\)"
                        r"\s*(:\s*[^={]+)?\{\s*$")
@@ -105,11 +107,15 @@ def add_comment(out, src, start, end):
 def go_block_kind(blocks, opener, prev_word, line_text):
     parent = blocks[-1] if blocks else "top"
     if parent == "top" and opener == "(" and prev_word in GO_GROUP_WORDS:
-        return "decl"
+        return "decl:type" if prev_word == "type" else "decl:value"
     if opener == "{" and prev_word in GO_TYPE_WORDS:
-        if parent == "decl" or (parent == "top" and line_text.lstrip().startswith("type ")):
-            return "decl"
+        if is_decl_kind(parent) or (parent == "top" and line_text.lstrip().startswith("type ")):
+            return "decl:" + prev_word
     return "other"
+
+
+def is_decl_kind(kind):
+    return kind.startswith("decl")
 
 
 def scan_c_like(src, lang, line_kinds=None):
@@ -252,7 +258,7 @@ def go_doc_allowed(line, lines, comment_lines, line_kinds):
     kind = line_kind(line_kinds, k + 1)
     if kind == "top":
         return bool(GO_TOP_DECL.match(lines[k]))
-    return kind == "decl" and bool(GO_MEMBER_DECL.match(lines[k]))
+    return is_decl_kind(kind) and bool(GO_MEMBER_DECL.match(lines[k]))
 
 
 def is_decl_line(lang, line, lines, line_kinds):
@@ -263,7 +269,9 @@ def is_decl_line(lang, line, lines, line_kinds):
         kind = line_kind(line_kinds, line)
         if kind == "top":
             return bool(GO_DECL.match(src))
-        return kind == "decl" and bool(GO_MEMBER_DECL_LINE.match(src))
+        if kind == "decl:interface":
+            return bool(GO_IFACE_METHOD.match(src))
+        return kind == "decl:type" and bool(GO_GROUP_TYPE.match(src))
     if lang == "ts":
         return bool(TS_DECL.match(src) or TS_METHOD.match(src))
     if lang == "py":
@@ -271,10 +279,22 @@ def is_decl_line(lang, line, lines, line_kinds):
     return bool(SH_DECL.match(src))
 
 
+def is_directive(lang, text):
+    if lang == "go":
+        return bool(GO_DIRECTIVE.match(text))
+    if lang == "ts":
+        return bool(TS_DIRECTIVE.search(text))
+    return bool(HASH_DIRECTIVE[lang].match(text))
+
+
+def exempt_prev(lang, line, lines):
+    text = lines[line - 1].strip()
+    return (line == 1 and text.startswith("#!")) or is_directive(lang, text)
+
+
 def decl_comment_allowed(lang, line, text, lines, comment_lines, line_kinds):
     m = LINE_COMMENT.match(text)
-    prev_is_shebang = line == 2 and lines[0].startswith("#!")
-    if not m or line not in comment_lines or (line - 1 in comment_lines and not prev_is_shebang):
+    if not m or line not in comment_lines or (line - 1 in comment_lines and not exempt_prev(lang, line - 1, lines)):
         return False
     body = text[len(m.group(0)):].strip()
     if not body or len(body) > DECL_COMMENT_MAX:
@@ -289,13 +309,9 @@ def allowed(lang, line, text, lines, comment_lines, line_kinds):
         return True
     if lang in ("sh", "py") and line == 1 and text.startswith("#!"):
         return True
-    if lang == "go":
-        if GO_DIRECTIVE.match(text):
-            return True
-        return line in comment_lines and go_doc_allowed(line, lines, comment_lines, line_kinds)
-    if lang == "ts":
-        return bool(TS_DIRECTIVE.search(text))
-    return bool(HASH_DIRECTIVE[lang].match(text))
+    if is_directive(lang, text):
+        return True
+    return lang == "go" and line in comment_lines and go_doc_allowed(line, lines, comment_lines, line_kinds)
 
 
 def find_violations(path, src, only_lines=None):

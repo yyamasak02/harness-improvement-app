@@ -781,6 +781,12 @@ printf 'package x\n\n// helper は内部用。\n// 2 行目の説明。\nfunc he
 expect_comment "Go の非公開関数の 2 行以上のコメント" "$cm/unexported.go"
 printf 'package x\n\n// %s\nfunc helper() {}\n' "$(printf 'あ%.0s' $(seq 61))" > "$cm/decl_long.go"
 expect_comment "Go の宣言コメントが 60 文字を超える" "$cm/decl_long.go"
+printf 'package x\n\n// %s\nfunc helper() {}\n' "$(printf 'あ%.0s' $(seq 60))" > "$cm/decl_60.go"
+expect_no_comment "Go の宣言コメントが 60 文字ちょうど" "$cm/decl_60.go"
+printf 'package x\n\nvar (\n\t// 値の説明\n\tv struct{ A int }\n)\n' > "$cm/decl_vargroup.go"
+expect_comment "Go の var グループの変数の直前のコメント" "$cm/decl_vargroup.go"
+printf 'package x\n\ntype t struct {\n\t// フィールドの説明\n\tin struct{ A int }\n\t// メソッド風のフィールド\n\tf func()\n}\n' > "$cm/decl_field.go"
+expect_comment "Go の構造体のフィールドの直前のコメント" "$cm/decl_field.go"
 printf 'package x\n\n// 一時的な値。\nvar v = 1\n' > "$cm/decl_var.go"
 expect_comment "Go の変数の直前の 1 行コメント（関数・型の宣言ではない）" "$cm/decl_var.go"
 cat > "$cm/decl_allowed.go" <<'GO'
@@ -888,6 +894,10 @@ TS
 expect_no_comment "TS の宣言の 1 行コメントと理由のコメント" "$cm/decl_allowed.tsx"
 printf 'export function f() {\n  // 処理の説明\n  if (true) {\n    return\n  }\n}\n' > "$cm/decl_if.ts"
 expect_comment "TS の if の直前のコメント（宣言ではない）" "$cm/decl_if.ts"
+printf 'export function f() {\n  // 計算の説明\n  const x = (1 + 2)\n  // 型引数の説明\n  const y = <T,>(v: T) => v\n  return [x, y]\n}\n' > "$cm/decl_paren.ts"
+paren_out=$(bash scripts/check-comments.sh files "$cm/decl_paren.ts" 2>&1)
+case "$paren_out" in *":2: "*) echo "ok: TS の ( で始まる値の定数を関数の宣言と扱わない" ;; *) echo "NG: TS の ( で始まる値の定数の直前のコメントを検出できていません"; fail=1 ;; esac
+case "$paren_out" in *":4: "*) echo "NG: TS の型引数付きのアロー関数の宣言コメントを誤検出"; fail=1 ;; *) echo "ok: TS の型引数付きのアロー関数の宣言コメントは許可" ;; esac
 printf '/** JSDoc 形式 */\nexport function f() {}\n' > "$cm/decl_block.ts"
 expect_comment "TS の宣言の直前のブロックコメント" "$cm/decl_block.ts"
 printf '#!/usr/bin/env bash\necho a # 末尾\n' > "$cm/trailing.sh"
@@ -935,6 +945,7 @@ printf 'def f():\n    # 処理の説明\n    return 1\n' > "$cm/decl_body.py"
 expect_comment "py の関数本体のコメント（宣言ではない）" "$cm/decl_body.py"
 cat > "$cm/decl_allowed.sh" <<'SH'
 #!/usr/bin/env bash
+# shellcheck disable=SC2317
 # usage は使い方を表示します。
 usage() { echo u; }
 # main は処理を実行します。
@@ -942,7 +953,7 @@ function main {
   usage # 理由: 引数が無いときも案内を出す
 }
 SH
-expect_no_comment "sh の宣言の 1 行コメントと理由のコメント" "$cm/decl_allowed.sh"
+expect_no_comment "sh の宣言の 1 行コメント（指示子の直後を含む）と理由のコメント" "$cm/decl_allowed.sh"
 cr="$tmp/cr"; mkdir -p "$cr"; csh="$PWD/scripts/check-comments.sh"
 (
   cd "$cr" && git init -q -b main && git config user.email t@example.com && git config user.name t
