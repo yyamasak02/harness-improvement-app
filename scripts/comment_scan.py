@@ -18,12 +18,12 @@ TS_DIRECTIVE = re.compile(r"eslint-(disable|enable)|@ts-expect-error|^///\s*<ref
 HASH_DIRECTIVE = {"py": re.compile(r"^#\s*(noqa\b|type:\s*ignore\b)"), "sh": re.compile(r"^#\s*shellcheck\s")}
 HEREDOC = re.compile(r"<<(-?)\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2")
 REASON = re.compile(r"^(//|#)\s*理由[:：]\s*\S")
-LINE_COMMENT = re.compile(r"^(//(?!/)|#)")
 DECL_COMMENT_MAX = 60
 GO_DECL = re.compile(r"^(func|type)\s")
-GO_IFACE_METHOD = re.compile(r"^\s+[A-Za-z_]\w*\s*\(")
-GO_GROUP_TYPE = re.compile(r"^\s+[A-Za-z_]\w*(\[[^\]]*\])?\s*=?\s*\S")
-GO_PRAGMA = re.compile(r"^//(?!\s)\S")
+GO_DECL_NAME = re.compile(r"^(?:func\s+(?:\([^)]*\)\s*)?|type\s+|\s+)([^\W\d]\w*)")
+GO_GROUP_OPEN = re.compile(r"^(type|var|const)\s*\(")
+GO_IFACE_METHOD = re.compile(r"^\s+[^\W\d]\w*\s*\(")
+GO_GROUP_TYPE = re.compile(r"^\s+[^\W\d]\w*(\[[^\]]*\])?\s*=?\s*\S")
 TS_DECL = re.compile(r"^\s*(export\s+)?(default\s+)?(declare\s+)?(abstract\s+)?(async\s+)?"
                      r"(function\b|class\b|interface\b|enum\b|type\s+[\w$]+[^=]*=|"
                      r"(const|let)\s+[\w$]+\s*(:[^=]+)?=\s*(async\s+)?"
@@ -31,14 +31,21 @@ TS_DECL = re.compile(r"^\s*(export\s+)?(default\s+)?(declare\s+)?(abstract\s+)?(
 TS_METHOD = re.compile(r"^\s*((public|private|protected|static|readonly|async|override|get|set)\s+)*"
                        r"(?!(if|for|while|switch|catch|return|function)\b)[\w$#]+\s*(<[^>]*>)?\s*\([^()]*\)"
                        r"\s*(:\s*[^={]+)?\{\s*$")
-PY_DECL = re.compile(r"^\s*(@[A-Za-z_][\w.]*(\(.*)?\s*$|(async\s+)?def\s|class\s)")
 TS_SIGNATURE = re.compile(r"^\s*(readonly\s+)?[\w$]+\??\s*(<[^>]*>)?\s*\([^()]*\)\s*:\s*[^=;{]+;?\s*$")
+TSDOC_TAG = re.compile(r"^@((param|typeParam)\s+[\w$.]+\s+-\s+\S|returns\s+\S|throws\s+\S)")
 SH_DECL = re.compile(r"^\s*(function\s+[\w-]+|[\w-]+\s*\(\)\s*)")
-GUIDE = ("このコメントは許可されていません（#242・#292）。許可: 関数・メソッド・型・クラスの宣言の直前の 1 行コメント"
-         f"（{DECL_COMMENT_MAX} 文字以内・処理の概要だけ。Go は // の後に空白を入れる）、`理由:` で始まるコメント（仕様上の理由）、"
-         "Go のエクスポート識別子・package の doc コメント、指示子"
-         "（//go:build・//go:embed・//go:generate・//nolint・eslint-disable・@ts-expect-error・/// <reference>・"
-         "# noqa・# type: ignore・# shellcheck）、シバン、privacy-allow:。仕様は docs/spec.md に書くこと")
+SH_SECTION = re.compile(r"^#\s(Globals|Arguments|Outputs|Returns):\s*$")
+SH_SECTION_BODY = re.compile(r"^#\s{2,}\S")
+SH_RULER = re.compile(r"^#{3,}$")
+GUIDE = ("このコメントは許可されていません（#242・#292・#301）。宣言コメントは各言語の標準の書式で、"
+         "要約と引数・戻り値・エラーだけを書く（仕様は docs/spec.md）。"
+         "Go: Go Doc Comments（宣言の直前の //、識別子の名前から書き始め、名前の直後に空白か句読点を置く）。"
+         "TS: TSDoc（宣言の直前の /** */、2 行目以降は @param 名前 - 説明・@typeParam 名前 - 説明・@returns・@throws だけ）。"
+         "Python: PEP 257 の docstring に書く（# の宣言コメントは不可）。"
+         "sh: Google Shell Style Guide（関数の直前の # 行。要約と Globals:・Arguments:・Outputs:・Returns: の節）。"
+         f"要約は {DECL_COMMENT_MAX} 文字以内。ほかに許可: `理由:` で始まるコメント、Go のエクスポート識別子・package の doc コメント、"
+         "指示子（//go:build・//go:embed・//go:generate・//nolint・eslint-disable・@ts-expect-error・/// <reference>・"
+         "# noqa・# type: ignore・# shellcheck）、シバン、privacy-allow:")
 
 
 def lang_of(path):
@@ -276,9 +283,7 @@ def is_decl_line(lang, line, lines, line_kinds):
         return kind == "decl:type" and bool(GO_GROUP_TYPE.match(src))
     if lang == "ts":
         return bool(TS_DECL.match(src) or TS_METHOD.match(src) or TS_SIGNATURE.match(src))
-    if lang == "py":
-        return bool(PY_DECL.match(src))
-    return bool(SH_DECL.match(src))
+    return lang == "sh" and bool(SH_DECL.match(src))
 
 
 def is_directive(lang, text):
@@ -294,27 +299,98 @@ def exempt_prev(lang, line, lines):
     return (line == 1 and text.startswith("#!")) or is_directive(lang, text)
 
 
-def decl_comment_allowed(lang, line, text, lines, comment_lines, line_kinds):
-    m = LINE_COMMENT.match(text)
-    if lang == "go" and GO_PRAGMA.match(text):
+def is_block_boundary(lang, line, lines):
+    return exempt_prev(lang, line, lines) or bool(REASON.match(lines[line - 1].strip()))
+
+
+def decl_block(lang, line, lines, comment_lines):
+    start = line
+    while start - 1 in comment_lines and not is_block_boundary(lang, start - 1, lines):
+        start -= 1
+    end = line
+    while end + 1 in comment_lines and not is_block_boundary(lang, end + 1, lines):
+        end += 1
+    target = end + 1
+    while target in comment_lines and is_directive(lang, lines[target - 1].strip()):
+        target += 1
+    return target, [lines[k - 1].strip() for k in range(start, end + 1)]
+
+
+def summary_ok(text):
+    return bool(text) and len(text) <= DECL_COMMENT_MAX
+
+
+def go_block_ok(block, decl_src):
+    if not all(t == "//" or t.startswith("// ") for t in block):
         return False
-    if not m or line not in comment_lines or (line - 1 in comment_lines and not exempt_prev(lang, line - 1, lines)):
+    first = block[0][3:].strip()
+    if GO_GROUP_OPEN.match(decl_src):
+        return summary_ok(first)
+    m = GO_DECL_NAME.match(decl_src)
+    if not m or not first.startswith(m.group(1)):
         return False
-    body = text[len(m.group(0)):].strip()
-    if not body or len(body) > DECL_COMMENT_MAX:
+    rest = first[len(m.group(1)):]
+    return not (rest and (rest[0].isalnum() or rest[0] == "_")) and summary_ok(first)
+
+
+def ts_block_ok(block):
+    if not (block[0].startswith("/**") and block[-1].endswith("*/")) or block[0].startswith("/**/"):
         return False
-    return is_decl_line(lang, line + 1, lines, line_kinds)
+    if any("*/" in t for t in block[:-1]) or any(t.startswith("//") for t in block):
+        return False
+    contents = []
+    for i, t in enumerate(block):
+        t = t[3:] if i == 0 else t
+        t = t[:-2] if t.endswith("*/") else t
+        t = t.strip()
+        t = t[1:].strip() if i > 0 and t.startswith("*") else t
+        if t:
+            contents.append(t)
+    if not contents or contents[0].startswith("@") or not summary_ok(contents[0]):
+        return False
+    return all(TSDOC_TAG.match(t) for t in contents[1:])
+
+
+def sh_block_ok(block):
+    body = [t for t in block if not SH_RULER.match(t)]
+    if not body or not body[0].startswith("# ") or SH_SECTION.match(body[0]):
+        return False
+    if not summary_ok(body[0][2:].strip()):
+        return False
+    in_section = False
+    for t in body[1:]:
+        if t == "#":
+            continue
+        if SH_SECTION.match(t):
+            in_section = True
+        elif not (in_section and SH_SECTION_BODY.match(t)):
+            return False
+    return True
+
+
+def decl_comment_verdict(lang, line, lines, comment_lines, line_kinds):
+    if lang == "py" or line not in comment_lines:
+        return None
+    target, block = decl_block(lang, line, lines, comment_lines)
+    if not is_decl_line(lang, target, lines, line_kinds):
+        return None
+    if lang == "go":
+        return go_block_ok(block, lines[target - 1])
+    if lang == "ts":
+        return ts_block_ok(block)
+    return sh_block_ok(block)
 
 
 def allowed(lang, line, text, lines, comment_lines, line_kinds):
     if "privacy-allow:" in text or REASON.match(text):
         return True
-    if decl_comment_allowed(lang, line, text, lines, comment_lines, line_kinds):
-        return True
     if lang in ("sh", "py") and line == 1 and text.startswith("#!"):
         return True
     if is_directive(lang, text):
         return True
+    verdict = decl_comment_verdict(lang, line, lines, comment_lines, line_kinds)
+    if verdict is not None:
+        return verdict
     return lang == "go" and line in comment_lines and go_doc_allowed(line, lines, comment_lines, line_kinds)
 
 

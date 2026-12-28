@@ -777,16 +777,22 @@ expect_no_comment() {
   local name="$1" file="$2" out
   out=$(bash scripts/check-comments.sh files "$file" 2>&1) && echo "ok: $name" || { echo "NG: $name を誤検出"; printf '%s\n' "$out" | sed 's/^/  /'; fail=1; }
 }
-printf 'package x\n\n// helper は内部用。\n// 2 行目の説明。\nfunc helper() {}\n' > "$cm/unexported.go"
-expect_comment "Go の非公開関数の 2 行以上のコメント" "$cm/unexported.go"
-printf 'package x\n\n// %s\nfunc helper() {}\n' "$(printf 'あ%.0s' $(seq 61))" > "$cm/decl_long.go"
-expect_comment "Go の宣言コメントが 60 文字を超える" "$cm/decl_long.go"
-printf 'package x\n\n// %s\nfunc helper() {}\n' "$(printf 'あ%.0s' $(seq 60))" > "$cm/decl_60.go"
-expect_no_comment "Go の宣言コメントが 60 文字ちょうど" "$cm/decl_60.go"
+printf 'package x\n\n// 内部用の処理。\nfunc helper() {}\n' > "$cm/unexported.go"
+expect_comment "Go の宣言コメントが識別子の名前から始まらない" "$cm/unexported.go"
+printf 'package x\n\n// helperX は似た名前。\nfunc helper() {}\n' > "$cm/decl_prefix.go"
+expect_comment "Go の宣言コメントが別の識別子の名前から始まる" "$cm/decl_prefix.go"
+printf 'package x\n\n// helperは処理する。\nfunc helper() {}\n' > "$cm/decl_nospace.go"
+expect_comment "Go の宣言コメントで名前の直後に日本語が続く（区切りが無い）" "$cm/decl_nospace.go"
+printf 'package x\n\n// helper、処理する。\nfunc helper() {}\n' > "$cm/decl_punct.go"
+expect_no_comment "Go の宣言コメントで名前の直後に句読点が続く" "$cm/decl_punct.go"
+printf 'package x\n\n// helper %s\nfunc helper() {}\n' "$(printf 'あ%.0s' $(seq 54))" > "$cm/decl_long.go"
+expect_comment "Go の宣言コメントの 1 行目が 60 文字を超える" "$cm/decl_long.go"
+printf 'package x\n\n// helper %s\nfunc helper() {}\n' "$(printf 'あ%.0s' $(seq 53))" > "$cm/decl_60.go"
+expect_no_comment "Go の宣言コメントの 1 行目が 60 文字ちょうど" "$cm/decl_60.go"
 printf 'package x\n\nvar (\n\t// 値の説明\n\tv struct{ A int }\n)\n' > "$cm/decl_vargroup.go"
 printf 'package x\n\n//go:noescape\nfunc asm(p *int)\n' > "$cm/decl_pragma.go"
 expect_comment "Go の許可リストに無いコンパイラ指示子（//go:noescape）" "$cm/decl_pragma.go"
-printf 'package x\n\ntype (\n\t// ID は識別子です。\n\tid string\n\t// list は一覧です。\n\tlist[T any] []T\n)\n' > "$cm/decl_typegroup.go"
+printf 'package x\n\ntype (\n\t// id は識別子を表す。\n\tid string\n\t// list は一覧です。\n\tlist[T any] []T\n)\n' > "$cm/decl_typegroup.go"
 expect_no_comment "Go の type グループ内の型（struct・interface 以外）の宣言コメント" "$cm/decl_typegroup.go"
 expect_comment "Go の var グループの変数の直前のコメント" "$cm/decl_vargroup.go"
 printf 'package x\n\ntype t struct {\n\t// フィールドの説明\n\tin struct{ A int }\n\t// メソッド風のフィールド\n\tf func()\n}\n' > "$cm/decl_field.go"
@@ -796,23 +802,26 @@ expect_comment "Go の変数の直前の 1 行コメント（関数・型の宣�
 cat > "$cm/decl_allowed.go" <<'GO'
 package x
 
-// helper は通知を送信します。
+// helper は通知を送信する。
 func helper() {}
 
-// sender は送信の窓口です。
+// sender は、通知を送るためのインターフェース。
 type sender interface {
-	// send は 1 件送信します。
-	send() error
+	// send は、指定された ID の通知を 1 件送信する。
+	// 送信先に接続できないときはエラーを返す。
+	//
+	// 戻り値は送信した件数。
+	send(id string) (int, error)
 }
 
-// run は処理を実行します。
+// run は処理を実行する。
 func (s *impl) run() {
 	x := 1 // 理由: 外部 API が 1 件ずつの送信しか受け付けない
 	// 理由: 外部サービスの仕様でバッチ送信できない
 	_ = x
 }
 GO
-expect_no_comment "Go の宣言の 1 行コメントと理由のコメント" "$cm/decl_allowed.go"
+expect_no_comment "Go の Go Doc Comments 形式の宣言コメント（複数行・空行）と理由のコメント" "$cm/decl_allowed.go"
 printf 'package x\n\nfunc F() int {\n\tx := 1 // 末尾\n\treturn x\n}\n' > "$cm/trailing.go"
 expect_comment "Go の行末コメント" "$cm/trailing.go"
 printf 'package x\n\n/* ブロック */\nvar v = 1\n' > "$cm/block.go"
@@ -873,43 +882,82 @@ export const C = () => <div className="a">t</div>
 TS
 expect_no_comment "TS の許可対象（指示子・文字列・正規表現・テンプレート・JSX）" "$cm/allowed.tsx"
 cat > "$cm/decl_allowed.tsx" <<'TS'
-// publishNotify は通知を送信します。
+/**
+ * 通知を送信する。
+ * @returns 送信が終わると解決する Promise
+ */
 export async function publishNotify(): Promise<void> {}
 
-// Notifier は通知の窓口です。
+/** 通知を送るためのインターフェース。 */
 export interface Notifier { send(): void }
 
-// useThing は状態を返します。
+/** 状態を返す。 */
 export const useThing = () => 1
 
-// Sender は送信を担当します。
+/** 通知の送信を担当するクラス。 */
 class Sender {
-  // send は 1 件送信します。
+  /**
+   * 指定された ID の通知を 1 件送信する。
+   * @param id - 送信する通知の ID
+   * @throws 送信先に接続できないとき
+   */
   async send(id: string): Promise<void> {
     // 理由: 外部サービスの仕様で 1 件ずつ送信する
     await publishNotify()
   }
 }
 
-// Props は画面の入力です。
+/** 画面の入力を表す型。 */
 type Props = { a: number }
 export const C = (p: Props) => <div>{p.a}{String(new Sender())}</div>
 TS
-expect_no_comment "TS の宣言の 1 行コメントと理由のコメント" "$cm/decl_allowed.tsx"
-printf 'export function f() {\n  // 処理の説明\n  if (true) {\n    return\n  }\n}\n' > "$cm/decl_if.ts"
+expect_no_comment "TS の TSDoc 形式の宣言コメント（要約とタグ）と理由のコメント" "$cm/decl_allowed.tsx"
+printf '// 通知を送信する。\nexport function f() {}\n' > "$cm/decl_line.ts"
+expect_comment "TS の // の宣言コメント（TSDoc は /** */）" "$cm/decl_line.ts"
+printf '/**\n * 通知を送信する。\n * 送信先は設定の宛先。\n */\nexport function f() {}\n' > "$cm/decl_extra.ts"
+expect_comment "TS の宣言コメントのタグ以外の 2 行目" "$cm/decl_extra.ts"
+printf '/**\n * 通知を送信する。\n * @param id 区切りが無い\n */\nexport function f(id: string) {}\n' > "$cm/decl_param.ts"
+expect_comment "TS の @param に TSDoc の区切り（ - ）が無い" "$cm/decl_param.ts"
+cat > "$cm/decl_directive.ts" <<'TS'
+export function g() {
+  // 理由: 外部 API の仕様で 1 件ずつ送る
+  /**
+   * 値を返す。
+   * @typeParam T - 値の型
+   * @param v - 返す値
+   */
+  // eslint-disable-next-line no-console
+  const id = <T,>(v: T) => v
+  return id
+}
+TS
+expect_no_comment "TS の TSDoc の後の eslint-disable・理由の行の直後の TSDoc・@typeParam" "$cm/decl_directive.ts"
+printf 'package x\n\n// helper は値を返す。\n//\n//nolint:unused\nfunc helper() {}\n' > "$cm/decl_nolint.go"
+expect_no_comment "Go の doc コメントの後の //nolint" "$cm/decl_nolint.go"
+printf 'package x\n\n// 公開関数の説明。\nfunc F() {}\n' > "$cm/decl_exported.go"
+expect_comment "Go のエクスポートされた関数の doc コメントが名前から始まらない" "$cm/decl_exported.go"
+printf '#!/usr/bin/env bash\n# 使い方を表示する。\n# shellcheck disable=SC2317\nusage() { echo u; }\n' > "$cm/decl_shellcheck.sh"
+expect_no_comment "sh の関数コメントの後の shellcheck 指示子" "$cm/decl_shellcheck.sh"
+printf 'package x\n\n// 型の一覧。\ntype (\n\t// a は値を表す。\n\ta int\n)\n\n// 名前 は日本語の識別子の関数。\nfunc 名前() {}\n' > "$cm/decl_group_unicode.go"
+expect_no_comment "Go の type グループの doc コメントと、日本語の識別子の doc コメント" "$cm/decl_group_unicode.go"
+printf '/**/\nexport function f() {}\n' > "$cm/decl_empty.ts"
+expect_comment "TS の中身の無い /**/" "$cm/decl_empty.ts"
+printf '#!/usr/bin/env bash\n# 使い方を表示する。\n#\n# Arguments:\n#  対象のファイル\n#\n# Outputs:\n#  使い方を標準出力に書く\nusage() { echo u; }\n' > "$cm/decl_blank.sh"
+expect_no_comment "sh の関数コメントの # だけの行と、空白 2 つの字下げ" "$cm/decl_blank.sh"
+printf 'export function f() {\n  /** 処理の説明 */\n  if (true) {\n    return\n  }\n}\n' > "$cm/decl_if.ts"
 expect_comment "TS の if の直前のコメント（宣言ではない）" "$cm/decl_if.ts"
-printf 'export function f() {\n  // 計算の説明\n  const x = (1 + 2)\n  // 型引数の説明\n  const y = <T,>(v: T) => v\n  return [x, y]\n}\n' > "$cm/decl_paren.ts"
+printf 'export function f() {\n  /** 計算の説明 */\n  const x = (1 + 2)\n  /** 型引数の説明 */\n  const y = <T,>(v: T) => v\n  return [x, y]\n}\n' > "$cm/decl_paren.ts"
 paren_out=$(bash scripts/check-comments.sh files "$cm/decl_paren.ts" 2>&1)
 case "$paren_out" in *":2: "*) echo "ok: TS の ( で始まる値の定数を関数の宣言と扱わない" ;; *) echo "NG: TS の ( で始まる値の定数の直前のコメントを検出できていません"; fail=1 ;; esac
 case "$paren_out" in *":4: "*) echo "NG: TS の型引数付きのアロー関数の宣言コメントを誤検出"; fail=1 ;; *) echo "ok: TS の型引数付きのアロー関数の宣言コメントは許可" ;; esac
-printf 'export function f() {\n  // タイマーの説明\n  setTimeout(function () {\n  }, 1)\n  // 理由:\n  return 1\n}\n' > "$cm/decl_call.ts"
+printf 'export function f() {\n  /** タイマーの説明 */\n  setTimeout(function () {\n  }, 1)\n  // 理由:\n  return 1\n}\n' > "$cm/decl_call.ts"
 call_out=$(bash scripts/check-comments.sh files "$cm/decl_call.ts" 2>&1)
 case "$call_out" in *":2: "*) echo "ok: TS の関数を渡す呼び出しをメソッドの宣言と扱わない" ;; *) echo "NG: TS の関数を渡す呼び出しの直前のコメントを検出できていません"; fail=1 ;; esac
 case "$call_out" in *":5: "*) echo "ok: 本文が空の 理由: を拒否" ;; *) echo "NG: 本文が空の 理由: を検出できていません"; fail=1 ;; esac
-printf 'export interface Api {\n  // send は 1 件送信します。\n  send(id: string): Promise<void>;\n  // list は一覧を返します。\n  list?<T>(): T[]\n}\n' > "$cm/decl_sig.ts"
+printf 'export interface Api {\n  /**\n   * 1 件送信する。\n   * @param id - 通知の ID\n   */\n  send(id: string): Promise<void>;\n  /** 一覧を返す。 */\n  list?<T>(): T[]\n}\n' > "$cm/decl_sig.ts"
 expect_no_comment "TS の interface のメソッドシグネチャの宣言コメント" "$cm/decl_sig.ts"
-printf '/** JSDoc 形式 */\nexport function f() {}\n' > "$cm/decl_block.ts"
-expect_comment "TS の宣言の直前のブロックコメント" "$cm/decl_block.ts"
+printf '/* TSDoc ではないブロック */\nexport function f() {}\n' > "$cm/decl_block.ts"
+expect_comment "TS の宣言の直前の /* */（TSDoc は /** */）" "$cm/decl_block.ts"
 printf '#!/usr/bin/env bash\necho a # 末尾\n' > "$cm/trailing.sh"
 expect_comment "sh の行末コメント" "$cm/trailing.sh"
 printf '#!/usr/bin/env bash\n# 説明\necho a\n' > "$cm/line.sh"
@@ -936,36 +984,55 @@ PY
 expect_no_comment "py の許可対象（シバン・noqa・文字列）" "$cm/allowed.py"
 cat > "$cm/decl_allowed.py" <<'PY'
 #!/usr/bin/env python3
-# load は設定を読み込みます。
 def load():
+    """設定を読み込む。
+
+    Returns:
+        設定の辞書。
+
+    Raises:
+        OSError: 設定ファイルを読めないとき。
+    """
     # 理由: 外部ツールの出力が改行を含まないため 1 行ずつ読む
     return 1
 
 
-# Check は検査の基底クラスです。
 @dataclass
 class Check:
-    # run は検査を実行します。
+    """検査の基底クラス。"""
+
     async def run(self):
         x = 1  # 理由: 外部 API の仕様
         return x
 PY
-expect_no_comment "py の宣言の 1 行コメント（シバンの直後・デコレータ付き）と理由のコメント" "$cm/decl_allowed.py"
+expect_no_comment "py の docstring（PEP 257）と理由のコメント" "$cm/decl_allowed.py"
+printf '# 設定を読み込む。\ndef load():\n    return 1\n' > "$cm/decl_hash.py"
+expect_comment "py の # の宣言コメント（docstring に書く）" "$cm/decl_hash.py"
 printf 'x = (a\n     # 行列積の説明\n     @ b)\n' > "$cm/decl_matmul.py"
 expect_comment "py の行列積の @ の直前のコメント（デコレータではない）" "$cm/decl_matmul.py"
+printf '#!/usr/bin/env bash\n# 使い方を表示する。\n# 引数は無い。\nusage() { echo u; }\n' > "$cm/decl_extra.sh"
+expect_comment "sh の関数コメントの節以外の 2 行目" "$cm/decl_extra.sh"
 printf 'def f():\n    # 処理の説明\n    return 1\n' > "$cm/decl_body.py"
 expect_comment "py の関数本体のコメント（宣言ではない）" "$cm/decl_body.py"
 cat > "$cm/decl_allowed.sh" <<'SH'
 #!/usr/bin/env bash
 # shellcheck disable=SC2317
-# usage は使い方を表示します。
+# 使い方を表示する。
+# Outputs:
+#   使い方を標準出力に書く
 usage() { echo u; }
-# main は処理を実行します。
+#######################################
+# 処理を実行する。
+# Arguments:
+#   対象のファイル
+# Returns:
+#   成功なら 0
+#######################################
 function main {
   usage # 理由: 引数が無いときも案内を出す
 }
 SH
-expect_no_comment "sh の宣言の 1 行コメント（指示子の直後を含む）と理由のコメント" "$cm/decl_allowed.sh"
+expect_no_comment "sh の Google Shell Style Guide 形式の関数コメント（指示子の直後・区切り線）と理由のコメント" "$cm/decl_allowed.sh"
 cr="$tmp/cr"; mkdir -p "$cr"; csh="$PWD/scripts/check-comments.sh"
 (
   cd "$cr" && git init -q -b main && git config user.email t@example.com && git config user.name t
