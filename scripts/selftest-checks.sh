@@ -914,6 +914,26 @@ printf '/**\n * 通知を送信する。\n * 送信先は設定の宛先。\n */
 expect_comment "TS の宣言コメントのタグ以外の 2 行目" "$cm/decl_extra.ts"
 printf '/**\n * 通知を送信する。\n * @param id 区切りが無い\n */\nexport function f(id: string) {}\n' > "$cm/decl_param.ts"
 expect_comment "TS の @param に TSDoc の区切り（ - ）が無い" "$cm/decl_param.ts"
+cat > "$cm/decl_directive.ts" <<'TS'
+export function g() {
+  // 理由: 外部 API の仕様で 1 件ずつ送る
+  /**
+   * 値を返す。
+   * @typeParam T - 値の型
+   * @param v - 返す値
+   */
+  // eslint-disable-next-line no-console
+  const id = <T,>(v: T) => v
+  return id
+}
+TS
+expect_no_comment "TS の TSDoc の後の eslint-disable・理由の行の直後の TSDoc・@typeParam" "$cm/decl_directive.ts"
+printf 'package x\n\n// helper は値を返す。\n//\n//nolint:unused\nfunc helper() {}\n' > "$cm/decl_nolint.go"
+expect_no_comment "Go の doc コメントの後の //nolint" "$cm/decl_nolint.go"
+printf 'package x\n\n// 公開関数の説明。\nfunc F() {}\n' > "$cm/decl_exported.go"
+expect_comment "Go のエクスポートされた関数の doc コメントが名前から始まらない" "$cm/decl_exported.go"
+printf '#!/usr/bin/env bash\n# 使い方を表示する。\n# shellcheck disable=SC2317\nusage() { echo u; }\n' > "$cm/decl_shellcheck.sh"
+expect_no_comment "sh の関数コメントの後の shellcheck 指示子" "$cm/decl_shellcheck.sh"
 printf 'export function f() {\n  /** 処理の説明 */\n  if (true) {\n    return\n  }\n}\n' > "$cm/decl_if.ts"
 expect_comment "TS の if の直前のコメント（宣言ではない）" "$cm/decl_if.ts"
 printf 'export function f() {\n  /** 計算の説明 */\n  const x = (1 + 2)\n  /** 型引数の説明 */\n  const y = <T,>(v: T) => v\n  return [x, y]\n}\n' > "$cm/decl_paren.ts"

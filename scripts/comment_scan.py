@@ -31,7 +31,7 @@ TS_METHOD = re.compile(r"^\s*((public|private|protected|static|readonly|async|ov
                        r"(?!(if|for|while|switch|catch|return|function)\b)[\w$#]+\s*(<[^>]*>)?\s*\([^()]*\)"
                        r"\s*(:\s*[^={]+)?\{\s*$")
 TS_SIGNATURE = re.compile(r"^\s*(readonly\s+)?[\w$]+\??\s*(<[^>]*>)?\s*\([^()]*\)\s*:\s*[^=;{]+;?\s*$")
-TSDOC_TAG = re.compile(r"^@(param\s+[\w$.]+\s+-\s+\S|returns\s+\S|throws\s+\S)")
+TSDOC_TAG = re.compile(r"^@((param|typeParam)\s+[\w$.]+\s+-\s+\S|returns\s+\S|throws\s+\S)")
 SH_DECL = re.compile(r"^\s*(function\s+[\w-]+|[\w-]+\s*\(\)\s*)")
 SH_SECTION = re.compile(r"^#\s(Globals|Arguments|Outputs|Returns):\s*$")
 SH_SECTION_BODY = re.compile(r"^#\s{3,}\S")
@@ -298,14 +298,21 @@ def exempt_prev(lang, line, lines):
     return (line == 1 and text.startswith("#!")) or is_directive(lang, text)
 
 
+def is_block_boundary(lang, line, lines):
+    return exempt_prev(lang, line, lines) or bool(REASON.match(lines[line - 1].strip()))
+
+
 def decl_block(lang, line, lines, comment_lines):
     start = line
-    while start - 1 in comment_lines and not exempt_prev(lang, start - 1, lines):
+    while start - 1 in comment_lines and not is_block_boundary(lang, start - 1, lines):
         start -= 1
     end = line
-    while end + 1 in comment_lines:
+    while end + 1 in comment_lines and not is_block_boundary(lang, end + 1, lines):
         end += 1
-    return start, end, [lines[k - 1].strip() for k in range(start, end + 1)]
+    target = end + 1
+    while target in comment_lines and is_directive(lang, lines[target - 1].strip()):
+        target += 1
+    return target, [lines[k - 1].strip() for k in range(start, end + 1)]
 
 
 def summary_ok(text):
@@ -356,14 +363,14 @@ def sh_block_ok(block):
     return True
 
 
-def decl_comment_allowed(lang, line, lines, comment_lines, line_kinds):
+def decl_comment_verdict(lang, line, lines, comment_lines, line_kinds):
     if lang == "py" or line not in comment_lines:
-        return False
-    start, end, block = decl_block(lang, line, lines, comment_lines)
-    if not is_decl_line(lang, end + 1, lines, line_kinds):
-        return False
+        return None
+    target, block = decl_block(lang, line, lines, comment_lines)
+    if not is_decl_line(lang, target, lines, line_kinds):
+        return None
     if lang == "go":
-        return go_block_ok(block, lines[end])
+        return go_block_ok(block, lines[target - 1])
     if lang == "ts":
         return ts_block_ok(block)
     return sh_block_ok(block)
@@ -372,13 +379,15 @@ def decl_comment_allowed(lang, line, lines, comment_lines, line_kinds):
 def allowed(lang, line, text, lines, comment_lines, line_kinds):
     if "privacy-allow:" in text or REASON.match(text):
         return True
-    if decl_comment_allowed(lang, line, lines, comment_lines, line_kinds):
-        return True
     if lang in ("sh", "py") and line == 1 and text.startswith("#!"):
         return True
     if is_directive(lang, text):
         return True
+    verdict = decl_comment_verdict(lang, line, lines, comment_lines, line_kinds)
+    if verdict is not None:
+        return verdict
     return lang == "go" and line in comment_lines and go_doc_allowed(line, lines, comment_lines, line_kinds)
+
 
 
 def find_violations(path, src, only_lines=None):
