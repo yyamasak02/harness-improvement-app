@@ -51,3 +51,20 @@ type FileState struct {
 	MtimeNs     int64
 	BrokenLines int
 }
+
+// Filter は集計の対象を期間とプロジェクトで絞ります。
+type Filter struct {
+	Project string
+	Since   string
+}
+
+// PeriodStats は期間内のセッションの合計を表します。
+type PeriodStats struct {
+	Sessions      int
+	UserMsgs      int
+	AssistantMsgs int
+	ToolErrors    int
+	Corrections   int
+	InputTokens   int
+	OutputTokens  int
+}
