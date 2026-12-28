@@ -20,9 +20,10 @@ HEREDOC = re.compile(r"<<(-?)\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2")
 REASON = re.compile(r"^(//|#)\s*理由[:：]\s*\S")
 DECL_COMMENT_MAX = 60
 GO_DECL = re.compile(r"^(func|type)\s")
-GO_DECL_NAME = re.compile(r"^(?:func\s+(?:\([^)]*\)\s*)?|type\s+|\s+)([A-Za-z_]\w*)")
-GO_IFACE_METHOD = re.compile(r"^\s+[A-Za-z_]\w*\s*\(")
-GO_GROUP_TYPE = re.compile(r"^\s+[A-Za-z_]\w*(\[[^\]]*\])?\s*=?\s*\S")
+GO_DECL_NAME = re.compile(r"^(?:func\s+(?:\([^)]*\)\s*)?|type\s+|\s+)([^\W\d]\w*)")
+GO_GROUP_OPEN = re.compile(r"^(type|var|const)\s*\(")
+GO_IFACE_METHOD = re.compile(r"^\s+[^\W\d]\w*\s*\(")
+GO_GROUP_TYPE = re.compile(r"^\s+[^\W\d]\w*(\[[^\]]*\])?\s*=?\s*\S")
 TS_DECL = re.compile(r"^\s*(export\s+)?(default\s+)?(declare\s+)?(abstract\s+)?(async\s+)?"
                      r"(function\b|class\b|interface\b|enum\b|type\s+[\w$]+[^=]*=|"
                      r"(const|let)\s+[\w$]+\s*(:[^=]+)?=\s*(async\s+)?"
@@ -34,12 +35,12 @@ TS_SIGNATURE = re.compile(r"^\s*(readonly\s+)?[\w$]+\??\s*(<[^>]*>)?\s*\([^()]*\
 TSDOC_TAG = re.compile(r"^@((param|typeParam)\s+[\w$.]+\s+-\s+\S|returns\s+\S|throws\s+\S)")
 SH_DECL = re.compile(r"^\s*(function\s+[\w-]+|[\w-]+\s*\(\)\s*)")
 SH_SECTION = re.compile(r"^#\s(Globals|Arguments|Outputs|Returns):\s*$")
-SH_SECTION_BODY = re.compile(r"^#\s{3,}\S")
+SH_SECTION_BODY = re.compile(r"^#\s{2,}\S")
 SH_RULER = re.compile(r"^#{3,}$")
 GUIDE = ("このコメントは許可されていません（#242・#292・#301）。宣言コメントは各言語の標準の書式で、"
          "要約と引数・戻り値・エラーだけを書く（仕様は docs/spec.md）。"
          "Go: Go Doc Comments（宣言の直前の //、識別子の名前から書き始める）。"
-         "TS: TSDoc（宣言の直前の /** */、2 行目以降は @param 名前 - 説明・@returns・@throws だけ）。"
+         "TS: TSDoc（宣言の直前の /** */、2 行目以降は @param 名前 - 説明・@typeParam 名前 - 説明・@returns・@throws だけ）。"
          "Python: PEP 257 の docstring に書く（# の宣言コメントは不可）。"
          "sh: Google Shell Style Guide（関数の直前の # 行。要約と Globals:・Arguments:・Outputs:・Returns: の節）。"
          f"要約は {DECL_COMMENT_MAX} 文字以内。ほかに許可: `理由:` で始まるコメント、Go のエクスポート識別子・package の doc コメント、"
@@ -322,8 +323,10 @@ def summary_ok(text):
 def go_block_ok(block, decl_src):
     if not all(t == "//" or t.startswith("// ") for t in block):
         return False
-    m = GO_DECL_NAME.match(decl_src)
     first = block[0][3:].strip()
+    if GO_GROUP_OPEN.match(decl_src):
+        return summary_ok(first)
+    m = GO_DECL_NAME.match(decl_src)
     if not m or not first.startswith(m.group(1)):
         return False
     rest = first[len(m.group(1)):]
@@ -331,7 +334,7 @@ def go_block_ok(block, decl_src):
 
 
 def ts_block_ok(block):
-    if not (block[0].startswith("/**") and block[-1].endswith("*/")):
+    if not (block[0].startswith("/**") and block[-1].endswith("*/")) or block[0].startswith("/**/"):
         return False
     if any("*/" in t for t in block[:-1]) or any(t.startswith("//") for t in block):
         return False
@@ -356,6 +359,8 @@ def sh_block_ok(block):
         return False
     in_section = False
     for t in body[1:]:
+        if t == "#":
+            continue
         if SH_SECTION.match(t):
             in_section = True
         elif not (in_section and SH_SECTION_BODY.match(t)):
@@ -387,7 +392,6 @@ def allowed(lang, line, text, lines, comment_lines, line_kinds):
     if verdict is not None:
         return verdict
     return lang == "go" and line in comment_lines and go_doc_allowed(line, lines, comment_lines, line_kinds)
-
 
 
 def find_violations(path, src, only_lines=None):
