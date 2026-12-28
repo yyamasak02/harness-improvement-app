@@ -39,7 +39,7 @@ SH_SECTION_BODY = re.compile(r"^#\s{2,}\S")
 SH_RULER = re.compile(r"^#{3,}$")
 GUIDE = ("このコメントは許可されていません（#242・#292・#301）。宣言コメントは各言語の標準の書式で、"
          "要約と引数・戻り値・エラーだけを書く（仕様は docs/spec.md）。"
-         "Go: Go Doc Comments（宣言の直前の //、識別子の名前から書き始める）。"
+         "Go: Go Doc Comments（宣言の直前の //、識別子の名前から書き始め、名前の直後に空白か句読点を置く）。"
          "TS: TSDoc（宣言の直前の /** */、2 行目以降は @param 名前 - 説明・@typeParam 名前 - 説明・@returns・@throws だけ）。"
          "Python: PEP 257 の docstring に書く（# の宣言コメントは不可）。"
          "sh: Google Shell Style Guide（関数の直前の # 行。要約と Globals:・Arguments:・Outputs:・Returns: の節）。"

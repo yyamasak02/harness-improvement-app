@@ -27,7 +27,7 @@ description: 品質担保・リファクタリング・テスト保守のルー�
 
 | 言語 | 従う規約 | 宣言コメントの書式 | 検査 |
 |---|---|---|---|
-| Go | Go Doc Comments（https://go.dev/doc/comment） | 宣言の直前の `//`。識別子の名前から書き始める（`// PeriodStats は、指定された期間内のセッションの合計を計算する。`）。引数・戻り値・エラーはタグを使わず文で書く。公開・非公開を問わず、関数・型・interface のメソッドに適用する（package・変数・定数・フィールドの doc コメントは名前の検査の対象外。`type (` などのグループの doc コメントは要約の長さだけを検査する） | `comment_scan.py` |
+| Go | Go Doc Comments（https://go.dev/doc/comment） | 宣言の直前の `//`。識別子の名前から書き始め、名前の直後に空白か句読点を置く（`// PeriodStats は、指定された期間内のセッションの合計を計算する。`。`// PeriodStatsは…` は、日本語も識別子に使える文字なので名前と区別できず拒否される）。引数・戻り値・エラーはタグを使わず文で書く。公開・非公開を問わず、関数・型・interface のメソッドに適用する（package・変数・定数・フィールドの doc コメントは名前の検査の対象外。`type (` などのグループの doc コメントは要約の長さだけを検査する） | `comment_scan.py` |
 | TS・TSX | TSDoc（https://tsdoc.org） | 宣言の直前の `/** */`。1 行目は要約、2 行目以降は `@param 名前 - 説明`・`@typeParam 名前 - 説明`・`@returns 説明`・`@throws 説明` だけ | `comment_scan.py` |
 | Python | PEP 257（docstring）・PEP 8（コメント） | 関数・クラスの説明は docstring に書く。引数などは Google スタイルの `Args:`・`Returns:`・`Raises:` の節。`#` の宣言コメントは書かない | `#` は `comment_scan.py`。docstring の書式は #256 で ruff に入れる |
 | sh | Google Shell Style Guide（https://google.github.io/styleguide/shellguide.html） | 関数の直前の `#` 行。1 行目は要約、続けて `Globals:`・`Arguments:`・`Outputs:`・`Returns:` の節（節の中は `#` の後に空白 2 つ以上で字下げ）。区切り線（`#####`）と `#` だけの行は使ってよい | `comment_scan.py` |
