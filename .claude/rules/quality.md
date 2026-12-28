@@ -18,9 +18,21 @@ description: 品質担保・リファクタリング・テスト保守のルー�
 | インジェクション対策 | issue/PR の読み取りは `gh-read.sh`（外部投稿者の内容を untrusted-data で囲む）。PostToolUse フックで警告、PreToolUse フックで境界ファイルの変更を人の確認に回す | `scripts/gh-read.sh` / `scripts/hooks/` / `.claude/rules/security.md` |
 | 境界変更の承認 | settings・security.md・agents・フック・検査/マージのスクリプトの変更は、第一承認者（別エージェント）の評価が無ければ PreToolUse フックが拒否。確認画面は「なぜ・実行内容・影響・評価」。評価は台帳に残り、CI が PR ごとに確認 | `scripts/hooks/` / `scripts/record-approval.sh` / `scripts/check-approvals.sh` / `docs/approval-log.md` |
 | 安全装置の実環境診断 | フック・必須 deny が実環境で有効か（settings のフックのコマンドを実際に実行し、拒否・警告・対象外を確認）。無効・旧版・壊れていれば失敗。フックは常に main の版で動く | `scripts/check-harness.sh` / `scripts/check_harness.py` / `.pre-commit-config.yaml`（post-checkout・pre-push）/ CI / `status.sh` |
-| コメントの制限 | Go / TS・TSX / sh / py で許可するコメントは次だけ。関数・メソッド・型・クラス・interface の宣言の直前の 1 行コメント（60 文字以内。処理の概要だけを書き、仕様は `docs/spec.md` に書く）、`理由:` で始まるコメント（外部サービスの仕様など、コードから読めない理由）、Go のエクスポート識別子・package の doc コメント、指示子（`//go:build` `//go:embed` `//go:generate` `//nolint` `eslint-disable` `@ts-expect-error` `/// <reference>` `# noqa` `# shellcheck` 等）、シバン、`privacy-allow:`。それ以外の説明は命名・関数分割・docs に移す。追加・変更行を検査（pre-commit / pre-push / CI）。残数は `--all` | `scripts/check-comments.sh`（`comment_scan.py`）/ `check-rules.sh` |
+| コメントの制限 | Go / TS・TSX / sh / py で許可するコメントは次だけ。宣言コメント（書式は下の「コメントの書式」の規約に従う。要約と引数・戻り値・エラーだけを書き、仕様は `docs/spec.md` に書く）、`理由:` で始まるコメント（外部サービスの仕様など、コードから読めない理由）、Go のエクスポート識別子・package の doc コメント、指示子（`//go:build` `//go:embed` `//go:generate` `//nolint` `eslint-disable` `@ts-expect-error` `/// <reference>` `# noqa` `# shellcheck` 等）、シバン、`privacy-allow:`。それ以外の説明は命名・関数分割・docs に移す。追加・変更行を検査（pre-commit / pre-push / CI）。残数は `--all` | `scripts/check-comments.sh`（`comment_scan.py`）/ `check-rules.sh` |
 | 関連 issue | 着手前に関連 issue を探し、PR 本文で参照（Closes/Refs #N 。依頼由来の変更は必ず issue 化。例外は区分付き `[no-issue]`） | `scripts/related-issues.sh` / `check-pr-issue-link.sh` |
 | 週次点検 | govulncheck / npm audit | `.github/workflows/maintenance.yml` |
+
+## コメントの書式（従う規約）
+宣言コメントは、各言語の標準のスタイルに従う。どの言語でも、要約（1 文・60 文字以内）と引数・戻り値・エラーの説明だけを書く。型・インターフェースは「〜のためのインターフェース」のように役割を書く。文は常体（〜する）で書く。
+
+| 言語 | 従う規約 | 宣言コメントの書式 | 検査 |
+|---|---|---|---|
+| Go | Go Doc Comments（https://go.dev/doc/comment） | 宣言の直前の `//`。識別子の名前から書き始める（`// PeriodStats は、指定された期間内のセッションの合計を計算する。`）。引数・戻り値・エラーはタグを使わず文で書く | `comment_scan.py` |
+| TS・TSX | TSDoc（https://tsdoc.org） | 宣言の直前の `/** */`。1 行目は要約、2 行目以降は `@param 名前 - 説明`・`@returns 説明`・`@throws 説明` だけ | `comment_scan.py` |
+| Python | PEP 257（docstring）・PEP 8（コメント） | 関数・クラスの説明は docstring に書く。引数などは Google スタイルの `Args:`・`Returns:`・`Raises:` の節。`#` の宣言コメントは書かない | `#` は `comment_scan.py`。docstring の書式は #256 で ruff に入れる |
+| sh | Google Shell Style Guide（https://google.github.io/styleguide/shellguide.html） | 関数の直前の `#` 行。1 行目は要約、続けて `Globals:`・`Arguments:`・`Outputs:`・`Returns:` の節（節の中は `#` の後に空白 3 つで字下げ）。区切り線（`#####`）は使ってよい | `comment_scan.py` |
+
+処理の途中のコメントは、`理由:` で始まるもの（コードから読めない理由）だけを書く。
 
 ## 変更するときの義務
 1. **実装を変えたらテストも変える。** 新機能は正常系＋異常系、バグ修正は「先に失敗する回帰テスト → 修正」（`fix-bug` skill）。
