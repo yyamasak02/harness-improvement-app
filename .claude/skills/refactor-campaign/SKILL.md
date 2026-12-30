@@ -16,7 +16,7 @@ description: 観点別のサブエージェント群でコードをレビュー�
    - 人の判断に回す: 「挙動が変わる: yes」・仕様との矛盾・境界ファイルが要る・見積り L（分割して再起票）。
 3. **起票する**（`create-issue`。`type/tech-debt`、領域は `area/*`、優先度は重大度に対応: high→p2、medium→p3、low→p3。本文に指摘の定型・対象・根拠・方針の節・完了条件）。重複は `bash scripts/related-issues.sh` で確認して起票しない。人の判断に回すものには `status/needs-human` を付ける。
 4. **優先度順に修正する**（`parallel-work` skill に従う。最大 3 本並列。Agent で `refactorer`、`isolation: worktree`、`run_in_background`。依頼文は issue 番号と「`.claude/agents/refactorer.md` に従う」だけ）。1 周回の PR は最大 6 本。同じファイル・同じパッケージを触る指摘は並列にしない。
-5. **独立レビュー**: PR ごとに、修正した `refactorer` とは別の `code-reviewer` を新しく起動する（`review-pr` skill）。`REQUEST_CHANGES` なら `refactorer` に直させて再レビュー。
+5. **独立レビュー**: PR ごとに、修正した `refactorer` とは別の `code-reviewer` を新しく起動する（`review-pr` skill）。`REQUEST_CHANGES` なら、`review-pr` skill の手順 4 に従って解釈・対応案・範囲をユーザーに返答し、合意を得てから `refactorer` に合意した範囲を直させて再レビュー。
 6. **マージ**: `bash scripts/merge-pr.sh <N>` を 1 本ずつ（承認マーカーと CI 成功を検査する。`gh pr merge` は使わない）。マージするたびに、次の PR は `origin/main` を取り込んでから ship する。
 7. **再計測**: `bash scripts/arch-metrics.sh`・`bash scripts/ux-report.sh`（UX 指標があるとき）・カバレッジを確認し、開始時と比べる。許容リストが減ったら、上限（`allowlistCap` / `ALLOWLIST_CAP`）が下がっていることを確認する。
 8. `docs/handoff.md` を更新する（周回の結果・残りの指摘・次の一手）。
