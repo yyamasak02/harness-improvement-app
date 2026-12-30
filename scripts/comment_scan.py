@@ -29,8 +29,10 @@ TS_DECL = re.compile(r"^\s*(export\s+)?(default\s+)?(declare\s+)?(abstract\s+)?(
                      r"(const|let)\s+[\w$]+\s*(:[^=]+)?=\s*(async\s+)?"
                      r"(function\b|(<[^>]*>\s*)?\([^)]*\)\s*(:\s*[^=]+)?=>|[\w$]+\s*=>))")
 TS_METHOD = re.compile(r"^\s*((public|private|protected|static|readonly|async|override|get|set)\s+)*"
-                       r"(?!(if|for|while|switch|catch|return|function)\b)[\w$#]+\s*(<[^>]*>)?\s*\([^()]*\)"
+                       r"(?!(if|for|while|switch|case|catch|return|function)\b)[\w$#]+\s*(<[^>]*>)?\s*\([^()]*\)"
                        r"\s*(:\s*[^={]+)?\{\s*$")
+TS_TYPE_BLOCK = re.compile(r"^\s*(export\s+)?(default\s+)?(declare\s+)?(abstract\s+)?(class|interface)\b|"
+                           r"\btype\s+[\w$]+(<[^>]*>)?\s*=\s*$")
 TS_SIGNATURE = re.compile(r"^\s*(readonly\s+)?[\w$]+\??\s*(<[^>]*>)?\s*\([^()]*\)\s*:\s*[^=;{]+;?\s*$")
 TSDOC_TAG = re.compile(r"^@((param|typeParam)\s+[\w$.]+\s+-\s+\S|returns\s+\S|throws\s+\S)")
 SH_DECL = re.compile(r"^\s*(function\s+[\w-]+|[\w-]+\s*\(\)\s*)")
@@ -123,6 +125,12 @@ def go_block_kind(blocks, opener, prev_word, line_text):
     return "other"
 
 
+def ts_block_kind(opener, line_text):
+    if opener == "{" and TS_TYPE_BLOCK.search(line_text):
+        return "decl:type"
+    return "other"
+
+
 def is_decl_kind(kind):
     return kind.startswith("decl")
 
@@ -136,14 +144,16 @@ def scan_c_like(src, lang, line_kinds=None):
     seen_i, seen_line = 0, 1
     while i < n:
         c = src[i]
-        if lang == "go" and line_kinds is not None and c in "\n{}()":
+        closes_template = lang == "ts" and c == "}" and bool(stack) and stack[-1] == 0
+        if line_kinds is not None and c in "\n{}()" and not closes_template:
             seen_line += src.count("\n", seen_i, i)
             seen_i = i
             if c == "\n":
                 line_kinds[seen_line + 1] = blocks[-1] if blocks else "top"
             elif c in "{(":
                 line_start = src.rfind("\n", 0, i) + 1
-                blocks.append(go_block_kind(blocks, c, prev_word, src[line_start:i]))
+                text = src[line_start:i]
+                blocks.append(go_block_kind(blocks, c, prev_word, text) if lang == "go" else ts_block_kind(c, text))
             elif blocks:
                 blocks.pop()
         if src.startswith("//", i):
@@ -282,7 +292,9 @@ def is_decl_line(lang, line, lines, line_kinds):
             return bool(GO_IFACE_METHOD.match(src))
         return kind == "decl:type" and bool(GO_GROUP_TYPE.match(src))
     if lang == "ts":
-        return bool(TS_DECL.match(src) or TS_METHOD.match(src) or TS_SIGNATURE.match(src))
+        if TS_DECL.match(src) or TS_METHOD.match(src):
+            return True
+        return line_kind(line_kinds, line) == "decl:type" and bool(TS_SIGNATURE.match(src))
     return lang == "sh" and bool(SH_DECL.match(src))
 
 
