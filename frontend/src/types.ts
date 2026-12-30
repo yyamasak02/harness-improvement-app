@@ -75,6 +75,12 @@ export interface WSLStatus { windows: boolean; supported: boolean; distros: stri
 export interface ClaudeStatus { found: boolean; path: string; error: string }
 export interface IndexStats { Scanned: number; Ingested: number; Skipped: number; Removed: number; BrokenLines: number }
 
+/** バックエンドのイベントを受け取る関数の型。 */
+export type EventHandler = (payload: unknown) => void
+
+/** イベントの購読を解除する関数の型。 */
+export type Unsubscribe = () => void
+
 /** 画面からバックエンド（Go）の操作を呼び出すためのインターフェース。 */
 export interface Api {
   settings(): Promise<Config>
@@ -112,6 +118,11 @@ export interface Api {
   openDataDir(): Promise<void>
   /** アプリのバージョン（wails.json 由来。通信なし）。 */
   version(): Promise<string>
-  /** index:progress / index:done などのイベント購読。解除関数を返す。 */
-  onEvent(name: string, cb: (payload: unknown) => void): () => void
+  /**
+   * バックエンドのイベントを購読する。
+   * @param name - イベント名（index:progress・index:done など）
+   * @param cb - イベントを受け取る関数
+   * @returns 購読を解除する関数
+   */
+  onEvent(name: string, cb: EventHandler): Unsubscribe
 }
