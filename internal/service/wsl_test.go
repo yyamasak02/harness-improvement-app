@@ -123,14 +123,36 @@ func TestNonWindowsIgnoresWSLRuntime(t *testing.T) {
 }
 
 func TestSaveSettingsRejectsUnknownClaudeRuntime(t *testing.T) {
-	svc := newWSLService(t, "windows", wslList("* Ubuntu Running 2\n"))
-	before := svc.Settings()
-	c := svc.Settings()
-	c.ClaudeRuntime = "docker"
-	if err := svc.SaveSettings(c); !errors.Is(err, config.ErrInvalidClaudeRuntime) {
-		t.Fatalf("未知の値は保存しない: %v", err)
+	tests := []struct {
+		name  string
+		value string
+	}{
+		{"未知の値", "docker"},
+		{"大文字", "WSL"},
+		{"前後の空白", " wsl"},
 	}
-	if got := svc.Settings().ClaudeRuntime; got != before.ClaudeRuntime {
-		t.Fatalf("拒否した値が設定に残った: %q", got)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := newWSLService(t, "windows", wslList("* Ubuntu Running 2\n"))
+			c := svc.Settings()
+			c.ClaudeRuntime = "wsl"
+			if err := svc.SaveSettings(c); err != nil {
+				t.Fatal(err)
+			}
+			c.ClaudeRuntime = tt.value
+			if err := svc.SaveSettings(c); !errors.Is(err, config.ErrInvalidClaudeRuntime) {
+				t.Fatalf("未知の値は保存しない: %v", err)
+			}
+			if got := svc.Settings().ClaudeRuntime; got != "wsl" {
+				t.Fatalf("拒否した値がメモリ上の設定に残った: %q", got)
+			}
+			saved, err := config.Load(svc.env.DataDir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if saved.ClaudeRuntime != "wsl" {
+				t.Fatalf("拒否した値が設定ファイルに書かれた: %q", saved.ClaudeRuntime)
+			}
+		})
 	}
 }
