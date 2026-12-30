@@ -75,10 +75,10 @@ export interface WSLStatus { windows: boolean; supported: boolean; distros: stri
 export interface ClaudeStatus { found: boolean; path: string; error: string }
 export interface IndexStats { Scanned: number; Ingested: number; Skipped: number; Removed: number; BrokenLines: number }
 
-/** バックエンドのイベントを受け取る関数の型。 */
+/** バックエンドのイベントを受け取るための関数の型。 */
 export type EventHandler = (payload: unknown) => void
 
-/** イベントの購読を解除する関数の型。 */
+/** イベントの購読を解除するための関数の型。 */
 export type Unsubscribe = () => void
 
 /** 画面からバックエンド（Go）の操作を呼び出すためのインターフェース。 */
