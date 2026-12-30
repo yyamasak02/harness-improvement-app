@@ -29,7 +29,7 @@ TS_DECL = re.compile(r"^\s*(export\s+)?(default\s+)?(declare\s+)?(abstract\s+)?(
                      r"(const|let)\s+[\w$]+\s*(:[^=]+)?=\s*(async\s+)?"
                      r"(function\b|(<[^>]*>\s*)?\([^)]*\)\s*(:\s*[^=]+)?=>|[\w$]+\s*=>))")
 TS_METHOD = re.compile(r"^\s*((public|private|protected|static|readonly|async|override|get|set)\s+)*"
-                       r"(?!(if|for|while|switch|case|catch|return|function)\b)[\w$#]+\s*(<[^>]*>)?\s*\([^()]*\)"
+                       r"(?!(if|for|while|switch|catch|return|function)\b)(?!case\s)[\w$#]+\s*(<[^>]*>)?\s*\([^()]*\)"
                        r"\s*(:\s*[^={]+)?\{\s*$")
 TS_TYPE_BLOCK = re.compile(r"^\s*(export\s+)?(default\s+)?(declare\s+)?(abstract\s+)?(class|interface)\b|"
                            r"\btype\s+[\w$]+(<[^>]*>)?\s*=\s*$")

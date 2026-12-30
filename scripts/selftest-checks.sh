@@ -964,6 +964,8 @@ printf 'export const v = c ?\n  /** 真のとき。 */\n  f(a) : g(b)\n' > "$cm/
 expect_comment "TS の三項演算子の 2 行目（f(a) : g(b)）の直前のコメント" "$cm/decl_ternary.ts"
 printf 'const s = `${x}`\nclass A {\n  /** 値を返す。 */\n  get(a: string): string;\n  get(a: string): string { return a }\n}\ntype P = {\n  /** 押されたときに呼ぶ。 */\n  onClick(): void\n}\n' > "$cm/decl_sig_class.ts"
 expect_no_comment "TS のクラス本体と型リテラルのメソッドシグネチャの宣言コメント（テンプレートの後）" "$cm/decl_sig_class.ts"
+printf 'class A {\n  /** 値を返す。 */\n  case(v: string): string {\n    return v\n  }\n  readonly s = "}"\n  /** 文字列を返す。 */\n  name(): string;\n  name(): string { return this.s }\n}\n' > "$cm/decl_case_method.ts"
+expect_no_comment "TS の case という名前のメソッドと、文字列中の } の後のシグネチャの宣言コメント" "$cm/decl_case_method.ts"
 printf 'x = (a\n     # 行列積の右辺\n     @b)\n' > "$cm/decl_matmul.py"
 expect_comment "Python の括弧内の @b（行列積の継続行）の直前のコメント" "$cm/decl_matmul.py"
 printf '/* TSDoc ではないブロック */\nexport function f() {}\n' > "$cm/decl_block.ts"
