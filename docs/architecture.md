@@ -33,7 +33,7 @@
 ### フロント（`frontend/src`）
 - 構造はフラット: `types` `paths` `diff`（依存なし）、`api`（wailsjs と `mockApi` を import）、`mockApi`、`hooks`、`components`、`DiffView`、`pages/*`（9 画面）、`App`、`main`。
 - 依存の向き: `pages/* -> api / components / DiffView / hooks / paths / types`、`App -> pages / components`、`hooks -> api`、`DiffView -> diff`。pages 同士の import はない。wailsjs の import は `api.ts` のみ。
-- 違反: `mockApi -> api`（型のみ。`api -> mockApi` との循環）の 1 件。
+- 違反: なし。`mockApi -> api`（型のみ。`api -> mockApi` との循環）の 1 件は F1（#180）で `Api` 型を `types.ts` へ移して解消した（フロントの許容リストは空）。
 
 ## 2. 方針
 
@@ -100,7 +100,7 @@
 
 | 段階 | 内容 | 解消する許容リスト |
 |---|---|---|
-| F1 | フロント: `Api` 型を `types.ts` へ移し、`mockApi -> api` の循環を解消 | `mockApi -> api` |
+| F1 | フロント: `Api` 型を `types.ts` へ移し、`mockApi -> api` の循環を解消 | `mockApi -> api`（**完了**: フロントの許容リストは空） |
 | M1 | `collector` が使う store の機能を collector 側のインターフェースにし、main/service で結線 | `collector -> store` |
 | M2 | 時刻・ホームの注入の徹底（`time.Now` の直接呼び出しを `func() time.Time` 注入へ。applier・digest・runner・service） | なし（2.2 の達成） |
 | M3 | app.go のインフラ直接利用を service のメソッドに寄せ、app.go を `service` のみに依存させる（service の API を増やす PR を小分けにする: config → targets/extensions → osutil → store → collector → applier の順） | `. -> *` 7 件（**完了**: app.go は `service` のみに依存。Go の許容リストは空） |

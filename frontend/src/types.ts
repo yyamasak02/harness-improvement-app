@@ -74,3 +74,44 @@ export interface BackupEntry extends Manifest { before: string; after: string }
 export interface WSLStatus { windows: boolean; supported: boolean; distros: string[]; reason: string }
 export interface ClaudeStatus { found: boolean; path: string; error: string }
 export interface IndexStats { Scanned: number; Ingested: number; Skipped: number; Removed: number; BrokenLines: number }
+
+/** 画面からバックエンド（Go）の操作を呼び出すためのインターフェース。 */
+export interface Api {
+  settings(): Promise<Config>
+  settingsStatus(): Promise<SettingsStatus>
+  saveSettings(c: Config): Promise<void>
+  reindex(rebuild: boolean): Promise<IndexStats>
+  overview(days: number): Promise<Overview>
+  listProjects(): Promise<ProjectStat[]>
+  listSessions(project: string, days: number, limit: number): Promise<Session[]>
+  getSession(id: string): Promise<SessionDetail>
+  search(q: string): Promise<SearchHit[]>
+  listTargets(): Promise<Target[]>
+  listMemories(): Promise<MemoryItem[]>
+  listExtensions(): Promise<ExtensionsReport>
+  readTarget(path: string): Promise<TargetContent>
+  autoSuggestStatus(): Promise<AutoSuggestStatus>
+  /** 自動生成された未確認の提案（無ければ null）。適用はしない。 */
+  autoSuggestion(): Promise<Proposal | null>
+  dismissAutoSuggestion(): Promise<void>
+  buildDigest(project: string, days: number): Promise<string>
+  generateProposal(req: ProposalRequest): Promise<Proposal>
+  cancelGeneration(): Promise<void>
+  applyProposal(path: string, content: string, baseHash: string): Promise<Manifest>
+  generateSkill(req: SkillRequest): Promise<SkillProposal>
+  applySkill(name: string, files: SkillApplyFile[]): Promise<Manifest[]>
+  generateReport(date: string): Promise<ReportInfo>
+  listReports(): Promise<ReportInfo[]>
+  readReport(date: string): Promise<string>
+  launchdPlist(): Promise<string>
+  listBackups(): Promise<BackupEntry[]>
+  getBackup(id: string): Promise<BackupEntry>
+  rollback(id: string): Promise<Manifest>
+  checkClaude(): Promise<ClaudeStatus>
+  wslStatus(): Promise<WSLStatus>
+  openDataDir(): Promise<void>
+  /** アプリのバージョン（wails.json 由来。通信なし）。 */
+  version(): Promise<string>
+  /** index:progress / index:done などのイベント購読。解除関数を返す。 */
+  onEvent(name: string, cb: (payload: unknown) => void): () => void
+}

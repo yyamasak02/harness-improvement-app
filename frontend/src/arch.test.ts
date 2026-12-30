@@ -15,10 +15,8 @@ export const layerOf = (mod: string): number | undefined => {
 }
 
 // 現状の違反 "from -> to" と理由。増やすのは禁止（上限は ALLOWLIST_CAP で固定。減らしたら同じだけ下げる）。目標は 0。
-const ALLOWLIST: Record<string, string> = {
-  'mockApi -> api': 'mockApi が Api 型を api.ts から import する（型のみ。api.ts も mockApi を import する循環）。型を types.ts へ移して解消（移行計画 F1）',
-}
-const ALLOWLIST_CAP = 1
+const ALLOWLIST: Record<string, string> = {}
+const ALLOWLIST_CAP = 0
 
 // import 文（型 import・副作用 import・複数行）から相対パス指定子を取り出す。
 export const relativeSpecifiers = (code: string): string[] =>
