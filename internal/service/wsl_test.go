@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"harness-app/internal/config"
 	"harness-app/internal/testutil"
 )
 
@@ -39,7 +40,6 @@ func TestWSLStatusAndCheckClaude(t *testing.T) {
 		found     bool
 		errPart   string
 	}{
-		{"Windows 以外", "linux", wslList("* Ubuntu Running 2\n"), "Ubuntu", false, false, "Windows 版でのみ"},
 		{"WSL 無し", "windows", func(string, ...string) ([]byte, error) { return nil, errors.New("x") }, "Ubuntu", false, false, "wsl.exe"},
 		{"WSL 1 のみ", "windows", wslList("* Debian Running 1\n"), "Debian", false, false, "WSL 1 のみ"},
 		{"複数ディストロで選択済み", "windows", wslList("* Ubuntu Running 2\n  Alpine Stopped 2\n"), "Alpine", true, true, ""},
@@ -95,5 +95,42 @@ func TestNewRunnerWindowsIgnoresWSLWhenNotSelected(t *testing.T) {
 	r, err := svc.newRunner()
 	if err != nil || r.WSLDistro != "" {
 		t.Fatalf("%+v %v", r, err)
+	}
+}
+
+func TestNonWindowsIgnoresWSLRuntime(t *testing.T) {
+	for _, goos := range []string{"linux", "darwin"} {
+		t.Run(goos, func(t *testing.T) {
+			svc := newWSLService(t, goos, wslList("* Ubuntu Running 2\n"))
+			fake := testutil.FakeClaude(t)
+			c := svc.Settings()
+			c.ClaudeRuntime, c.WSLDistro, c.ClaudePath = "wsl", "Ubuntu", fake
+			if err := svc.SaveSettings(c); err != nil {
+				t.Fatal(err)
+			}
+			if svc.WSLStatus().Supported {
+				t.Fatal("Windows 以外では WSL を選べない")
+			}
+			if st := svc.CheckClaude(); !st.Found || st.Path != fake {
+				t.Fatalf("通常の claude を使う: %+v", st)
+			}
+			r, err := svc.newRunner()
+			if err != nil || r.WSLDistro != "" || r.ClaudePath != fake {
+				t.Fatalf("%+v %v", r, err)
+			}
+		})
+	}
+}
+
+func TestSaveSettingsRejectsUnknownClaudeRuntime(t *testing.T) {
+	svc := newWSLService(t, "windows", wslList("* Ubuntu Running 2\n"))
+	before := svc.Settings()
+	c := svc.Settings()
+	c.ClaudeRuntime = "docker"
+	if err := svc.SaveSettings(c); !errors.Is(err, config.ErrInvalidClaudeRuntime) {
+		t.Fatalf("未知の値は保存しない: %v", err)
+	}
+	if got := svc.Settings().ClaudeRuntime; got != before.ClaudeRuntime {
+		t.Fatalf("拒否した値が設定に残った: %q", got)
 	}
 }

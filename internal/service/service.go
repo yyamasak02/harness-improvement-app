@@ -142,6 +142,9 @@ func (s *Service) SaveSettings(c config.Config) error {
 	if err := runner.ValidateModel(c.Model); err != nil {
 		return err
 	}
+	if err := config.ValidateClaudeRuntime(c.ClaudeRuntime); err != nil {
+		return err
+	}
 	if c.TimeoutSeconds <= 0 {
 		c.TimeoutSeconds = 300
 	}
@@ -200,7 +203,7 @@ type ClaudeStatus struct {
 // CheckClaude は claude バイナリを解決する。
 func (s *Service) CheckClaude() ClaudeStatus {
 	cfg := s.config()
-	if cfg.ClaudeRuntime == claudeRuntimeWSL {
+	if s.useWSL(cfg) {
 		distro, err := s.wslDistro(cfg)
 		if err != nil {
 			return ClaudeStatus{Error: err.Error()}
@@ -236,6 +239,11 @@ func (s *Service) WSLStatus() WSLStatus {
 		listWSL = func() ([]byte, error) { return s.env.Exec("wsl.exe", "-l", "-v") }
 	}
 	return runner.DetectWSL(s.goos(), listWSL)
+}
+
+// useWSL は claude を WSL 内で実行するかを返す。Windows 以外では常に false。
+func (s *Service) useWSL(cfg config.Config) bool {
+	return cfg.ClaudeRuntime == claudeRuntimeWSL && s.goos() == "windows"
 }
 
 func (s *Service) wslDistro(cfg config.Config) (string, error) {
@@ -407,7 +415,7 @@ func (s *Service) propose(ctx context.Context, r *runner.Runner, req ProposalReq
 // newRunner は設定のスナップショットから Runner を作る（キャンセル登録はしない）。
 func (s *Service) newRunner() (*runner.Runner, error) {
 	cfg := s.config()
-	if cfg.ClaudeRuntime == claudeRuntimeWSL {
+	if s.useWSL(cfg) {
 		distro, err := s.wslDistro(cfg)
 		if err != nil {
 			return nil, err
