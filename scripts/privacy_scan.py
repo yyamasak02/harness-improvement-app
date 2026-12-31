@@ -68,7 +68,7 @@ RULES = [
      lambda m: _home_name(m) not in PLACEHOLDER_NAMES and not _home_name(m).startswith(("<", "{", "%"))),
     ("ip-address", re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])"),
      lambda m: all(0 <= int(p) <= 255 for p in m.split(".")) and not m.startswith(DOC_IPS)),
-    ("secret", re.compile(r"sk-ant-[A-Za-z0-9_\-]{20,}|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|xox[baprs]-[A-Za-z0-9\-]{20,}|eyJ[A-Za-z0-9_\-]{8,}\.eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}|AIza[0-9A-Za-z_\-]{35}|-----BEGIN [A-Z ]*PRIVATE KEY-----"), lambda m: "dummy" not in m.lower()),
+    ("secret", re.compile(r"sk-ant-[A-Za-z0-9_\-]{20,}|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|xox[baprs]-[A-Za-z0-9\-]{20,}|eyJ[A-Za-z0-9_\-]{8,}\.eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}|AIza[0-9A-Za-z_\-]{35}|-----BEGIN [A-Z ]*PRIVATE KEY-----|(?i:discord(?:app)?\.com)(?::\d+)?/+api/+(?:v\d+/+)?webhooks/+\d{5,}/+[A-Za-z0-9_\-]{20,}"), lambda m: "dummy" not in m.lower()),
 ]
 
 

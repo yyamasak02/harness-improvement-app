@@ -6,6 +6,8 @@ build/bin/
 .DS_Store
 coverage.out
 .claude/settings.local.json
+.env
+.env.*
 *.zip
 frontend/coverage/
 frontend/package.json.md5
