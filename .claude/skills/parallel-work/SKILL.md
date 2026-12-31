@@ -9,7 +9,7 @@ description: 独立した複数の issue を、git worktree とサブエージ�
 ## 1. 並列に出せる issue を選ぶ（全て満たすこと）
 - `bash scripts/status.sh` の提示（`parallel_plan.py` の算出）を起点に、`bash scripts/related-issues.sh` で確認する。needs-human・blocked は除く。
 - **area ラベルとファイルが重ならない**（例: `area/frontend` と `area/collector` は可。同じ package・同じ docs を触る組は不可）。ただし `CHANGELOG.md` の `[Unreleased]` と `docs/tasks.md` はほぼ全ての PR が触るので、重なりの判定から外す。これらの競合は、後からマージする PR が `git merge origin/main` で解消する（下の 3.）。
-- **境界ファイル**（settings・security.md・agents・hooks・検査/マージのスクリプト）を触る issue は並列に出さない。承認フローは人の確認が要るので直列で 1 本ずつ行う。
+- **境界ファイル**（settings・security.md・agents・hooks・検査/マージのスクリプト）を触る issue は並列に出さない。承認フローは人の確認が要るので直列で 1 本ずつ行う。直列でも実装は worktree で行い、`request-approval` skill に従って worktree の中のファイルの絶対パスで評価を受ける（評価はその worktree でだけ有効）。
 - 同時に走らせるのは**最大 3 本**。
 
 ## 2. 実装を分担する
