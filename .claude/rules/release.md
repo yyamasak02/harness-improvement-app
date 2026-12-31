@@ -16,7 +16,7 @@ description: バージョン・CHANGELOG・リリースタグの規則（リリ�
 - 版の節の先頭には「### 概要」（改善点のサマリ。利用者向けの改善と開発基盤の改善）を置く。`release.sh prepare` が自動で作る。無い・空なら `release.sh tag`・`release.yml`・リリース準備 PR の CI が失敗する（`scripts/release_plan.py check`）。
 
 ## いつリリースするか（定期リリース）
-- `scripts/status.sh` が「リリース候補」を示したら、ユーザーの指示を待たずに `release` skill を最後まで進め（準備 PR → 独立レビュー → マージ → ローカルのタグ作成）、**タグの push だけをユーザーに依頼する**。
+- `scripts/status.sh` が「リリース候補」を示したら、ユーザーの指示を待たずに `release` skill を最後まで進め（準備 PR → 独立レビュー → マージ → ローカルのタグ作成）、**タグの push だけをユーザーに依頼する**。レビューの指摘があれば、対応案の合意までその PR を止め、ほかの作業は進める（`.claude/rules/quality.md` の「レビューの扱い」）。
 - 条件: `[Unreleased]` が空でない／項目 5 件以上、または前回のタグから 7 日以上／open な p0 が無い／main の CI が成功／open な PR が無い（`scripts/release_plan.py due`。閾値の理由は `docs/decisions.md`）。
 - 正式版（`v0.1.0`）は人の確認待ちのため、それまでは rc（`0.1.0-rc.N`）で定期的に出す。
 

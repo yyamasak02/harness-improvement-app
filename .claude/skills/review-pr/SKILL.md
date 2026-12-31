@@ -11,7 +11,7 @@ description: PR を独立レビューエージェント（code-reviewer）にレ
    - 実装時の文脈（意図の説明・言い訳）を渡さない。渡すのは PR 番号だけ。
 3. 結果を GitHub で確認する: `bash scripts/gh-read.sh pr <N>`（最後のコメントのマーカー `verdict=` を見る）と `bash scripts/gh-read.sh review-comments <N>`（行ごとのレビューコメント。bot・人の指摘はここに付くことが多い）。GitHub Actions の `claude-review` が有効なら、そのコメントも同じ基準で扱う。
 4. 指摘（独立レビューの blocker / major / minor（判定が `REQUEST_CHANGES` か `APPROVE` かを問わない）、bot・人の指摘）があれば、修正の前に PR に返答する（`.claude/rules/quality.md` の「レビューの扱い」）。
-   - 返答には、指摘ごとに「解釈」「対応案」「修正の範囲（この PR で直す／別の PR にする）」を書く。別の PR にする指摘には、設計が大きく変わる理由を書く
+   - 返答には、指摘ごとに「解釈」「対応案」「修正の範囲（この PR で直す／別の PR にする）」を書く。別の PR にする指摘には、設計が大きく変わる理由、または境界ファイル（settings・フック・検査とマージのスクリプトなど、変更に承認が要るファイル。`.claude/rules/security.md`）の変更が要ることを書く
    - 指摘した人（人の指摘なら本人、bot・独立レビューの指摘ならユーザー）の合意を得るまで修正を始めない
 5. 合意した範囲を直す（テストも）。別の PR にすると合意した指摘は `create-issue` で起票する。`type/` は指摘の中身で選ぶ（挙動の不具合は `type/bug`、機能の不足は `type/feature`、構造・保守性は `type/tech-debt`、テストの不足は `type/test`）。直したら `bash scripts/ship.sh ...`（既存 PR には push だけ行う）→ **手順 2 に戻って再レビュー**（head が進むと過去の承認は無効）。
    - 3 周しても APPROVE にならない場合は `docs/blockers.md` に記録して次へ。
