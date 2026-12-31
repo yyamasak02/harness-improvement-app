@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -81,5 +82,61 @@ func TestDataDir(t *testing.T) {
 	d, err := DataDir("/x")
 	if err != nil || d != filepath.Join("/x", "harness-app") {
 		t.Fatalf("%q %v", d, err)
+	}
+}
+
+func TestValidateClaudeRuntime(t *testing.T) {
+	tests := []struct {
+		name  string
+		value string
+		ok    bool
+	}{
+		{"空は従来どおり", "", true},
+		{"windows", "windows", true},
+		{"wsl", "wsl", true},
+		{"大文字は不可", "WSL", false},
+		{"前後の空白は不可", " wsl", false},
+		{"未知の値", "docker", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := ValidateClaudeRuntime(tt.value)
+			if (err == nil) != tt.ok || (err != nil && !errors.Is(err, ErrInvalidClaudeRuntime)) {
+				t.Fatalf("ValidateClaudeRuntime(%q)=%v", tt.value, err)
+			}
+		})
+	}
+}
+
+func TestLoadNormalizesUnknownClaudeRuntime(t *testing.T) {
+	tests := []struct {
+		name  string
+		value string
+		want  string
+	}{
+		{"wsl は保つ", "wsl", "wsl"},
+		{"windows は保つ", "windows", "windows"},
+		{"空は保つ", "", ""},
+		{"大文字は空にする", "WSL", ""},
+		{"未知の値は空にする", "docker", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			b, err := json.Marshal(map[string]any{"formatVersion": FormatVersion, "claudeRuntime": tt.value, "wslDistro": "Ubuntu"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "config.json"), b, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			c, err := Load(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.ClaudeRuntime != tt.want || c.WSLDistro != "Ubuntu" {
+				t.Fatalf("ClaudeRuntime=%q WSLDistro=%q", c.ClaudeRuntime, c.WSLDistro)
+			}
+		})
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 
 	"harness-app/internal/fsutil"
@@ -24,6 +25,21 @@ const FormatVersion = 1
 
 // ErrNewerFormat は設定ファイルがこのアプリより新しい形式のときのエラー（古いアプリで上書きして壊さないため）。
 var ErrNewerFormat = errors.New("設定ファイルがこのバージョンより新しい形式です。アプリを新しいバージョンに更新してください")
+
+// ErrInvalidClaudeRuntime は claude の実行場所の設定値が既知の値でないことを示す。
+var ErrInvalidClaudeRuntime = errors.New("claude の実行場所の値が不正です（windows か wsl のみ）")
+
+var knownClaudeRuntimes = []string{"", "windows", "wsl"}
+
+// ValidateClaudeRuntime は claude の実行場所の設定値が既知の値かを検査する。
+//
+// 空・"windows"・"wsl" 以外なら ErrInvalidClaudeRuntime を返す。
+func ValidateClaudeRuntime(v string) error {
+	if !slices.Contains(knownClaudeRuntimes, v) {
+		return ErrInvalidClaudeRuntime
+	}
+	return nil
+}
 
 // Config はユーザー設定。
 type Config struct {
@@ -110,6 +126,9 @@ func Load(dataDir string) (Config, error) {
 	c.FormatVersion = FormatVersion
 	if c.TimeoutSeconds <= 0 {
 		c.TimeoutSeconds = 300
+	}
+	if ValidateClaudeRuntime(c.ClaudeRuntime) != nil {
+		c.ClaudeRuntime = ""
 	}
 	return c, nil
 }
