@@ -8,7 +8,7 @@
 # （記録は目印であり、最終承認者は人。確認画面にこの要約が表示される）。
 set -euo pipefail
 cd "$(dirname "$0")/.."
-[ $# -eq 5 ] || { echo "使い方: record-approval.sh <path> <APPROVE|REJECT> <loosen|tighten|neutral|unknown> <要約のファイル> <評価した変更後の全文のファイル>" >&2; exit 2; }
+[ $# -eq 5 ] || { echo "使い方: record-approval.sh <path> <APPROVE|REJECT> <loosen|tighten|neutral|unknown> <要約のファイル> <評価した変更後の全文のファイル>（path は絶対パス、またはこのスクリプトがある作業ツリーからの相対パス。記録と台帳は path の作業ツリーに書く）" >&2; exit 2; }
 path="$1"; verdict="$2"; risk="$3"; summary_file="$4"; proposed="$5"
 [ -f "$summary_file" ] || { echo "要約のファイルがありません: $summary_file" >&2; exit 2; }
 summary=$(cat "$summary_file")
@@ -18,6 +18,19 @@ case "$verdict" in APPROVE|REJECT) ;; *) echo "判定は APPROVE か REJECT" >&2
 case "$risk" in loosen|tighten|neutral|unknown) ;; *) echo "影響は loosen|tighten|neutral|unknown" >&2; exit 2 ;; esac
 # 要約にも個人情報検査をかける（確認画面・ログに残るため）
 printf '%s\n' "$summary" | bash scripts/check-privacy.sh text >/dev/null || { echo "要約に個人情報らしきものがあります" >&2; exit 1; }
+location=$(python3 -I - "$path" <<'PY'
+import sys
+sys.path.insert(0, "scripts/hooks")
+import approval_lib as A
+loc = A.locate(sys.argv[1])
+if loc is None:
+    sys.exit("対象のファイルの作業ツリーを特定できません（このリポジトリの作業ツリーの中のパスを指定してください）")
+print(loc.worktree or ".")
+print(loc.rel)
+PY
+)
+tree=$(printf '%s\n' "$location" | sed -n 1p)
+target=$(printf '%s\n' "$location" | sed -n 2p)
 python3 -I - "$path" "$verdict" "$risk" "$summary" "$proposed" <<'PY'
 import sys
 sys.path.insert(0, "scripts/hooks")
@@ -28,11 +41,11 @@ rec = A.write_record(sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], content
 print("記録しました: %s %s（影響: %s）有効 %d 分" % (rec["path"], rec["verdict"], rec["risk"], A.TTL_SECONDS // 60))
 PY
 # 追跡用の台帳（コミットされ、PR の差分に載る。CI の check-approvals.sh が境界ファイルの変更ごとに確認する）
-log=docs/approval-log.md
+log="$tree/docs/approval-log.md"
 if [ ! -f "$log" ]; then
   printf '# 境界ファイルの変更の承認記録\n\n第一承認者（別エージェント change-approver）の評価の台帳。`scripts/record-approval.sh` が追記する（手で編集しない）。\n人の最終承認は、PR のレビューとマージで行う。\n\n| 日時（UTC） | 対象 | 判定 | 影響 | 要約 |\n|---|---|---|---|---|\n' > "$log"
 fi
 oneline=$(printf '%s' "$summary" | tr '\n\r' '  ' | sed 's/|/／/g')
 sha12=$(python3 -I -c 'import sys; sys.path.insert(0, "scripts/hooks"); import approval_lib as A; print(A.sha(open(sys.argv[1], encoding="utf-8", errors="replace").read())[:12])' "$proposed")
-printf '| %s | %s | %s | %s | %s |\n' "$(date -u +%Y-%m-%dT%H:%M)" "$(python3 -I -c 'import sys; sys.path.insert(0, "scripts/hooks"); import approval_lib as A; print(A.norm(sys.argv[1]))' "$path")" "$verdict" "$risk · sha:$sha12" "$oneline" >> "$log"
+printf '| %s | %s | %s | %s | %s |\n' "$(date -u +%Y-%m-%dT%H:%M)" "$target" "$verdict" "$risk · sha:$sha12" "$oneline" >> "$log"
 echo "台帳に追記しました: $log（PR に含めてコミットしてください）"

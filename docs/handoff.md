@@ -13,7 +13,7 @@
 - 作業中の PR: #263（多言語対応・#68。APPROVE・CI 成功。対象言語「日本語＋英語・既定は OS の言語」を人に確認中。残りは #264）、#267（masking・#125。REQUEST_CHANGES の major 2 件を実装担当が修正中 → 再レビュー）、#235（dependabot に recreate を依頼済み → 再レビュー）、#236（Node 22 必須のため #92 の判断待ち）、#232〜#234（major 更新・CI 失敗、原因未調査）。
 - 起票: #262（#260 の minor）、#264（#263 の minor）、#268（エスケープされた JSON の masking 漏れ・p1）。
 - リリース: 0.1.0-rc.4 が判定上 due。open な PR が片付いたら `release` skill で準備 PR → タグ作成まで進め、push を人に依頼する。
-- 運用の注意: 境界ファイルの承認の記録は `<git-dir>/harness-approvals/` に残るが、フックはメインの作業ツリーの git-dir しか見ない。worktree で change-approver に記録させると「評価がありません」で止まる。境界ファイルの変更はメインの作業ツリーでブランチを切って行う（#254 と併せて直す）。
+- 運用の注意: 境界ファイルの承認の記録は、対象のファイルがある作業ツリーの `<git-dir>/harness-approvals/` に残り、その作業ツリーでだけ有効（#271）。worktree で評価を受ける前に `git merge origin/main` を実行する。`scripts/record-approval.sh` が main より古いと、フックに「評価がありません」と拒否される。
 - ユーザーのコメント（#256）: Python 化はクラス設計で拡張性を高くする。方針は #256 のコメントに記載（共有パッケージ・注入できる外部境界・`Check`/`Finding`/`Reporter`・ルールはデータ）。
 
 ## 現在の状態（2026-12-01）

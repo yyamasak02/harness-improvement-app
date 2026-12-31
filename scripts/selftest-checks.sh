@@ -596,6 +596,56 @@ for danger in '{"permissions":{"allow":["Bash(ls *)"],"deny":["Bash(sudo *)","Ba
   approve ".claude/settings.json" APPROVE neutral "変わらない（誤評価）" "$danger"
   case "$(hook_ask "$(mk_settings "$danger")")" in *'"deny"'*"食い違い"*) echo "ok: 権限の動作に関わる設定の追加を「変わらない」と評価しても拒否される" ;; *) echo "NG: 危険な設定の追加が neutral のまま通る: $danger"; fail=1 ;; esac
 done
+ap="$tmp/ap"; mkdir -p "$ap/scripts/hooks" "$ap/docs" "$ap/.claude/rules"
+cp scripts/hooks/*.py "$ap/scripts/hooks/"; cp scripts/record-approval.sh scripts/check-privacy.sh scripts/privacy_scan.py "$ap/scripts/"
+printf 'base\n' > "$ap/.claude/rules/security.md"; printf '__pycache__/\n' > "$ap/.gitignore"
+printf '| base |\n' > "$ap/docs/approval-log.md"
+(cd "$ap" && git init -q -b main && git config user.email t@example.com && git config user.name t && git add -A && git commit -qm base \
+  && git worktree add -q .claude/worktrees/a -b a && git worktree add -q "$tmp/ap-b" -b b)
+apa="$ap/.claude/worktrees/a"; apb="$tmp/ap-b"
+git clone -q "$ap" "$tmp/ap-other"
+printf 'テスト用の評価' > "$tmp/ap-summary.txt"; printf 'NEW1' > "$tmp/ap-new1.txt"
+# 作業ツリーの記録とフックを、実際の git-dir の置き場で動かす
+ap_env() { env -u HARNESS_APPROVAL_DIR CLAUDE_PROJECT_DIR="$ap" "$@"; }
+# 指定した作業ツリーの record-approval.sh で評価を記録する
+ap_record() { (cd "$1" && ap_env bash scripts/record-approval.sh "$2" "$3" neutral "$tmp/ap-summary.txt" "$tmp/ap-new1.txt" >/dev/null 2>&1); }
+# 記録の時刻を指定して評価を記録する
+ap_record_at() { ap_env python3 -I -c 'import sys; sys.path.insert(0, "scripts/hooks"); import approval_lib as A; A.write_record(sys.argv[1], "APPROVE", "neutral", "s", content_sha=A.sha("NEW1"), now=int(sys.argv[2]))' "$1" "$2"; }
+# フックの判定と理由が期待どおりかを確かめる
+ap_expect() {
+  local name="$1" decision="$2" reason="$3" got
+  got=$(write_json "$4" "$5" | ap_env python3 -I scripts/hooks/pre_tool_guard.py)
+  case "$got" in *"\"$decision\""*"$reason"*) echo "ok: $name" ;; *) echo "NG: $name: ${got:0:200}"; fail=1 ;; esac
+}
+for f in .claude/rules/security.md scripts/gh-post.sh .claude/agents/new/x.md; do
+  ap_record "$apa" "$f" APPROVE || { echo "NG: worktree で $f の評価を記録できない"; fail=1; }
+  ap_expect "worktree で記録した評価で、その worktree の $f を編集できる" ask 承認依頼 "$apa/$f" NEW1
+  ap_expect "別の worktree の $f には効かない" deny 評価がありません "$apb/$f" NEW1
+  ap_expect "メインの作業ツリーの $f には効かない" deny 評価がありません "$ap/$f" NEW1
+done
+SECW=.claude/rules/security.md
+ap_expect "worktree でも、評価した内容と違う変更は拒否される" deny 一致しません "$apa/$SECW" NEW2
+adir=$(git -C "$apa" rev-parse --absolute-git-dir); bdir=$(git -C "$apb" rev-parse --absolute-git-dir)
+mkdir -p "$bdir/harness-approvals"; cp "$adir"/harness-approvals/*.json "$bdir/harness-approvals/" 2>/dev/null
+[ -n "$(ls "$bdir/harness-approvals")" ] || { echo "NG: 複製する記録が無い"; fail=1; }
+ap_expect "記録のファイルを別の worktree に複製しても効かない" deny 評価がありません "$apb/$SECW" NEW1
+ap_record "$apa" "$SECW" REJECT; ap_expect "worktree でも REJECT は拒否される" deny 差し戻し "$apa/$SECW" NEW1
+ap_record_at "$apa/$SECW" 1000; ap_expect "worktree でも期限切れは拒否される" deny 期限 "$apa/$SECW" NEW1
+grep -q "| $SECW | REJECT |" "$apa/docs/approval-log.md" && ! grep -q "$SECW" "$ap/docs/approval-log.md" \
+  && echo "ok: 台帳の行は、対象のファイルの作業ツリーにだけ追記される" || { echo "NG: 台帳の追記先が違う"; fail=1; }
+ap_record "$ap" "$SECW" APPROVE; ap_expect "メインの作業ツリーで記録した評価で、メインのファイルを編集できる" ask 承認依頼 "$ap/$SECW" NEW1
+[ -n "$(ls "$ap/.git/harness-approvals" 2>/dev/null)" ] && echo "ok: メインの記録の置き場は .git/harness-approvals のまま" || { echo "NG: メインの記録の置き場が変わった"; fail=1; }
+ap_expect "メインで記録した評価は worktree には効かない" deny 評価がありません "$apb/$SECW" NEW1
+ap_record "$ap" "$apb/$SECW" APPROVE; ap_expect "メインから絶対パスで記録した評価は、パスの worktree で効く" ask 承認依頼 "$apb/$SECW" NEW1
+grep -q "| $SECW | APPROVE |" "$apb/docs/approval-log.md" && echo "ok: 絶対パスで記録した台帳の行は、パスの worktree に入る" || { echo "NG: 絶対パスで記録した台帳の行が worktree に無い"; fail=1; }
+ap_record "$ap" "$tmp/ap-other/$SECW" APPROVE && { echo "NG: 別のリポジトリのファイルの評価を記録できる"; fail=1; } || echo "ok: 別のリポジトリのファイルの評価は記録できない"
+(cd "$tmp/ap-other" && env -u HARNESS_APPROVAL_DIR CLAUDE_PROJECT_DIR="$tmp/ap-other" bash scripts/record-approval.sh "$SECW" APPROVE neutral "$tmp/ap-summary.txt" "$tmp/ap-new1.txt" >/dev/null 2>&1)
+ap_expect "別のリポジトリの中の記録は使わない" deny 評価がありません "$tmp/ap-other/$SECW" NEW1
+got=$(write_json "$ap/$SECW" NEW1 | ap_env GIT_DIR="$bdir" GIT_WORK_TREE="$apb" python3 -I scripts/hooks/pre_tool_guard.py)
+case "$got" in *'"ask"'*) echo "ok: GIT_DIR が設定されていても、対象のファイルの作業ツリーを参照する" ;; *) echo "NG: GIT_DIR で参照先が変わる: ${got:0:200}"; fail=1 ;; esac
+mkdir -p "$tmp/ap-nogit"
+got=$(write_json "$ap/$SECW" NEW1 | ap_env PATH="$tmp/ap-nogit" "$(command -v python3)" -I scripts/hooks/pre_tool_guard.py)
+case "$got" in *'"deny"'*) echo "ok: git を実行できないときは拒否する" ;; *) echo "NG: git を実行できないときに拒否しない: ${got:0:200}"; fail=1 ;; esac
 # 配置の確認: change-approver・record-approval・check-approvals・request-approval が揃っている
 for f in .claude/agents/change-approver.md scripts/record-approval.sh scripts/check-approvals.sh .claude/skills/request-approval/SKILL.md; do
   [ -f "$f" ] && echo "ok: $f がある" || { echo "NG: $f が無い"; fail=1; }

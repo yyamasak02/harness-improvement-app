@@ -11,10 +11,12 @@ description: セキュリティの境界（settings・security.md・agents・フ
 
 ## 2. 第一承認者（change-approver）に評価させる
 - Agent ツールで `change-approver` を起動する。依頼文に次を書く:
-  - 変更対象のパス（複数なら全部）
+  - 変更対象のファイルの絶対パス（複数なら全部。worktree で編集するなら、worktree の中のパス）。評価は、そのファイルの作業ツリーでだけ有効になる
   - 変更後の全文のファイルのパス
   - 目的と、元の要望（issue 番号）
 - change-approver は評価を `scripts/record-approval.sh` で記録する（有効 30 分・評価した内容にのみ有効）。**自分で record-approval.sh を実行しない**（自己承認の禁止）。
+- 台帳（`docs/approval-log.md`）の行は、変更対象のファイルがある作業ツリーに追記される。境界ファイルの変更と同じ PR に含める。
+- worktree の `scripts/record-approval.sh` が main より古いと、記録してもフックに「評価がありません」と拒否される。先に worktree で `git merge origin/main` を実行する。
 - REJECT なら、理由を読んで案を直し、もう一度評価させる。反論だけで通さない。
 
 ## 3. 編集する（人の確認が出る）

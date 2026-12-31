@@ -1,6 +1,8 @@
 """承認フローの共通処理: 変更サマリの作成（決定論的）と、第一承認者（別エージェント）の評価記録の読み書き。
 
-評価記録は `<git-dir>/harness-approvals/<パスのハッシュ>.json`（コミットされない）。有効期限つきで、
+評価記録は `<git-dir>/harness-approvals/<パスのハッシュ>.json`（コミットされない）。`<git-dir>` は、変更対象の
+ファイルが属する作業ツリー（メインまたは git worktree）のもの。記録には作業ツリーのルートも書き、別の作業ツリーの
+変更には使えない。作業ツリーを特定できないとき・別のリポジトリのファイルのときは「無い」として扱う。有効期限つきで、
 **評価した変更内容のハッシュ（content_sha）に結び付く**（評価後に内容が変わったら無効）。
 信頼モデル: 記録は「第一承認者の評価」という目印であり、最終承認者は人。実装者が自分で記録を作ることは
 規則で禁止している（レビューのマーカーと同じ扱い）。壊れた記録・読めない記録は「無い」として扱う（fail-closed）。"""
@@ -12,30 +14,87 @@ import os
 import re
 import subprocess
 import time
+from typing import NamedTuple
 
 TTL_SECONDS = 30 * 60  # 評価の有効期間（30 分）
 
 
-def git_dir():
-    d = os.environ.get("HARNESS_APPROVAL_DIR")
-    if d:
-        return d
+class WorkTree(NamedTuple):
+    """作業ツリーのルートと git-dir を持つ。"""
+
+    root: str
+    git_dir: str
+    common_dir: str
+
+
+class Location(NamedTuple):
+    """評価記録の置き場と、記録が結び付く対象を持つ。"""
+
+    record_dir: str
+    worktree: str
+    rel: str
+
+
+def _work_tree(directory):
+    """ディレクトリが属する作業ツリーを求める。
+
+    Args:
+        directory: 存在するディレクトリ。
+
+    Returns:
+        WorkTree。git が失敗したとき・作業ツリーの外のときは None。
+    """
+    # 理由: git のフックから呼ばれると GIT_DIR などが設定され、directory と別の作業ツリーの値が返る
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     try:
-        g = subprocess.run(["git", "rev-parse", "--git-dir"], capture_output=True, text=True, cwd=os.environ.get("CLAUDE_PROJECT_DIR") or None).stdout.strip()
-    except OSError:
-        g = ""
-    base = g if os.path.isabs(g) else os.path.join(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd(), g or ".git")
-    return os.path.join(base, "harness-approvals")
+        r = subprocess.run(["git", "rev-parse", "--show-toplevel", "--absolute-git-dir", "--git-common-dir"],
+                           capture_output=True, encoding="utf-8", cwd=directory, env=env)
+    except (OSError, ValueError):
+        return None
+    lines = r.stdout.splitlines()
+    if r.returncode != 0 or len(lines) != 3:
+        return None
+    return WorkTree(*(os.path.realpath(os.path.join(directory, p)).replace("\\", "/") for p in lines))
+
+
+def locate(path):
+    """対象のファイルが属する作業ツリーと、記録の置き場を求める。
+
+    Args:
+        path: 変更対象のパス。相対パスは現在のディレクトリを基準にする。
+
+    Returns:
+        Location。作業ツリーを特定できないとき・CLAUDE_PROJECT_DIR と別のリポジトリのときは None。
+    """
+    override = os.environ.get("HARNESS_APPROVAL_DIR")
+    if override:
+        return Location(override, "", _norm_by_marker(path))
+    target = os.path.realpath(_clean(path)).replace("\\", "/")
+    parent = os.path.dirname(target)
+    while not os.path.isdir(parent) and os.path.dirname(parent) != parent:
+        parent = os.path.dirname(parent)
+    project = _work_tree(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
+    tree = _work_tree(parent)
+    if project is None or tree is None or tree.common_dir != project.common_dir:
+        return None
+    root = tree.root.rstrip("/") + "/"
+    if not target.casefold().startswith(root.casefold()):
+        return None
+    return Location(os.path.join(tree.git_dir, "harness-approvals"), tree.root, target[len(root):])
 
 
 def sha(text):
     return hashlib.sha256((text or "").encode("utf-8", "replace")).hexdigest()
 
 
+def _clean(path):
+    """前後の空白と引用符を除き、区切りを / にそろえる。"""
+    return re.sub(r"/+", "/", (path or "").strip().strip("'\"").replace("\\", "/"))
+
+
 def canon(path):
     """パスの正規化（./ .. // 末尾の空白と引用符、シンボリックリンク、大文字小文字）。保護の判定と評価記録のキーに使う。"""
-    p = (path or "").strip().strip("'\"").replace("\\", "/")
-    p = re.sub(r"/+", "/", p)
+    p = _clean(path)
     try:
         if os.path.isabs(p):
             p = os.path.realpath(p)   # シンボリックリンクを解決（存在しないパスは親までを解決）
@@ -46,12 +105,23 @@ def canon(path):
     return p.replace("\\", "/").casefold()
 
 
+def _record_name(rel):
+    """作業ツリー内の相対パスから、記録のファイル名を作る。"""
+    return hashlib.sha256(rel.casefold().encode("utf-8", "replace")).hexdigest()[:16] + ".json"
+
+
 def key(path):
-    return hashlib.sha256(norm(path).casefold().encode()).hexdigest()[:16]
+    return _record_name(norm(path))[:-len(".json")]
 
 
 def norm(path):
-    """リポジトリ内の相対パス（区切りは /）。絶対パスは CLAUDE_PROJECT_DIR を基準に相対化する。"""
+    """対象のファイルが属する作業ツリー内の相対パス（区切りは /）を返す。"""
+    loc = locate(path)
+    return loc.rel if loc else _norm_by_marker(path)
+
+
+def _norm_by_marker(path):
+    """境界ディレクトリの名前を目印に、パスを相対化する。"""
     p = canon(path) if os.path.isabs((path or "").strip()) else (path or "").strip().replace("\\", "/")
     p = re.sub(r"/+", "/", p)
     root = canon(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()).rstrip("/") + "/"
@@ -68,7 +138,10 @@ def norm(path):
 
 def read_record(path, now=None):
     """(記録 or None, 状態) 状態: none | expired | ok。型が不正・読めない記録は none（fail-closed）。"""
-    f = os.path.join(git_dir(), key(path) + ".json")
+    loc = locate(path)
+    if loc is None:
+        return None, "none"
+    f = os.path.join(loc.record_dir, _record_name(loc.rel))
     try:
         with open(f, encoding="utf-8") as fh:
             rec = json.load(fh)
@@ -79,17 +152,21 @@ def read_record(path, now=None):
         return None, "none"   # 型が不正・非有限・未来の時刻は無効
     if rec.get("verdict") not in ("APPROVE", "REJECT") or not isinstance(rec.get("summary", ""), str):
         return None, "none"
+    if rec.get("worktree", "") != loc.worktree:
+        return None, "none"
     if (now or time.time()) - rec["created"] > TTL_SECONDS:
         return rec, "expired"
     return rec, "ok"
 
 
 def write_record(path, verdict, risk, summary, content_sha="", now=None):
-    d = git_dir()
-    os.makedirs(d, exist_ok=True)
-    rec = {"path": norm(path), "verdict": verdict, "risk": risk, "summary": summary, "content_sha": content_sha,
+    loc = locate(path)
+    if loc is None:
+        raise ValueError("対象のファイルの作業ツリーを特定できません（このリポジトリの作業ツリーの中のパスを指定してください）")
+    os.makedirs(loc.record_dir, exist_ok=True)
+    rec = {"path": loc.rel, "worktree": loc.worktree, "verdict": verdict, "risk": risk, "summary": summary, "content_sha": content_sha,
            "created": int(now or time.time())}
-    f = os.path.join(d, key(path) + ".json")
+    f = os.path.join(loc.record_dir, _record_name(loc.rel))
     tmp = f + ".tmp"
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(rec, fh, ensure_ascii=False)
