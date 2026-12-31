@@ -93,7 +93,7 @@
 ## 3. 機械的な強制と許容リスト
 - Go: `internal/archtest/archtest_test.go`。`go/parser` で import を読み、層の表と照合。エントリは `service` のみ import 可。外部ライブラリの入口も検査。
 - フロント: `frontend/src/arch.test.ts`（vitest。import を静的解析。新規依存なし）。
-- 許容リスト（各ファイルの `allowlist`）は M3 完了により Go 側は空（上限 0）。**追加は禁止**: 件数の固定上限（`allowlistCap` / `ALLOWLIST_CAP`）と一致しないとテストが失敗する。違反でなくなった項目が残っていても失敗する。減らしたら上限も同じだけ下げる。上限を上げる変更はレビューで blocker とする。目標は 0。
+- 許容リスト（各ファイルの `allowlist`）は M3・F1 の完了により Go・フロントとも空（上限 0）。**追加は禁止**: 件数の固定上限（`allowlistCap` / `ALLOWLIST_CAP`）と一致しないとテストが失敗する。違反でなくなった項目が残っていても失敗する。減らしたら上限も同じだけ下げる。上限を上げる変更はレビューで blocker とする。目標は 0。
 
 ## 4. 移行計画（挙動を変えない・1 PR 1 パッケージ程度・各 PR で archtest の許容リストと上限を減らす）
 後続の issue として起票して進める。順序は依存の少ない順。

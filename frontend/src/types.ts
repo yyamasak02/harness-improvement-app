@@ -97,7 +97,10 @@ export interface Api {
   listExtensions(): Promise<ExtensionsReport>
   readTarget(path: string): Promise<TargetContent>
   autoSuggestStatus(): Promise<AutoSuggestStatus>
-  /** 自動生成された未確認の提案（無ければ null）。適用はしない。 */
+  /**
+   * 自動生成された未確認の提案を取得する。
+   * @returns 未確認の提案。無ければ null
+   */
   autoSuggestion(): Promise<Proposal | null>
   dismissAutoSuggestion(): Promise<void>
   buildDigest(project: string, days: number): Promise<string>
@@ -116,7 +119,7 @@ export interface Api {
   checkClaude(): Promise<ClaudeStatus>
   wslStatus(): Promise<WSLStatus>
   openDataDir(): Promise<void>
-  /** アプリのバージョン（wails.json 由来。通信なし）。 */
+  /** アプリのバージョンを取得する。 */
   version(): Promise<string>
   /**
    * バックエンドのイベントを購読する。
