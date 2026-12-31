@@ -562,7 +562,7 @@ def deliver(path, payload, post=https_post, sleep=time.sleep, wait_max=SEND_WAIT
         try:
             status, header, response = post(path, body)
         except TimeoutError:
-            raise NotifyError("時間内に応答が無い。届いている場合があるため送り直さない") from None
+            raise NotifyError("時間内に応答が無い。Discord に届いている場合があるため、確認してから送り直す") from None
         except Exception as e:
             raise NotifyError("Discord に接続できない（%s）" % type(e).__name__) from None
         if status in (200, 204):
