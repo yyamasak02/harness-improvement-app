@@ -33,7 +33,7 @@
 ### フロント（`frontend/src`）
 - 構造はフラット: `types` `paths` `diff`（依存なし）、`api`（wailsjs と `mockApi` を import）、`mockApi`、`hooks`、`components`、`DiffView`、`pages/*`（9 画面）、`App`、`main`。
 - 依存の向き: `pages/* -> api / components / DiffView / hooks / paths / types`、`App -> pages / components`、`hooks -> api`、`DiffView -> diff`。pages 同士の import はない。wailsjs の import は `api.ts` のみ。
-- 違反: `mockApi -> api`（型のみ。`api -> mockApi` との循環）の 1 件。
+- 違反: なし。`mockApi -> api`（型のみ。`api -> mockApi` との循環）の 1 件は F1（#180）で `Api` 型を `types.ts` へ移して解消した（フロントの許容リストは空）。
 
 ## 2. 方針
 
@@ -93,14 +93,14 @@
 ## 3. 機械的な強制と許容リスト
 - Go: `internal/archtest/archtest_test.go`。`go/parser` で import を読み、層の表と照合。エントリは `service` のみ import 可。外部ライブラリの入口も検査。
 - フロント: `frontend/src/arch.test.ts`（vitest。import を静的解析。新規依存なし）。
-- 許容リスト（各ファイルの `allowlist`）は M3 完了により Go 側は空（上限 0）。**追加は禁止**: 件数の固定上限（`allowlistCap` / `ALLOWLIST_CAP`）と一致しないとテストが失敗する。違反でなくなった項目が残っていても失敗する。減らしたら上限も同じだけ下げる。上限を上げる変更はレビューで blocker とする。目標は 0。
+- 許容リスト（各ファイルの `allowlist`）は M3・F1 の完了により Go・フロントとも空（上限 0）。**追加は禁止**: 件数の固定上限（`allowlistCap` / `ALLOWLIST_CAP`）と一致しないとテストが失敗する。違反でなくなった項目が残っていても失敗する。減らしたら上限も同じだけ下げる。上限を上げる変更はレビューで blocker とする。目標は 0。
 
 ## 4. 移行計画（挙動を変えない・1 PR 1 パッケージ程度・各 PR で archtest の許容リストと上限を減らす）
 後続の issue として起票して進める。順序は依存の少ない順。
 
 | 段階 | 内容 | 解消する許容リスト |
 |---|---|---|
-| F1 | フロント: `Api` 型を `types.ts` へ移し、`mockApi -> api` の循環を解消 | `mockApi -> api` |
+| F1 | フロント: `Api` 型を `types.ts` へ移し、`mockApi -> api` の循環を解消 | `mockApi -> api`（**完了**: フロントの許容リストは空） |
 | M1 | `collector` が使う store の機能を collector 側のインターフェースにし、main/service で結線 | `collector -> store` |
 | M2 | 時刻・ホームの注入の徹底（`time.Now` の直接呼び出しを `func() time.Time` 注入へ。applier・digest・runner・service） | なし（2.2 の達成） |
 | M3 | app.go のインフラ直接利用を service のメソッドに寄せ、app.go を `service` のみに依存させる（service の API を増やす PR を小分けにする: config → targets/extensions → osutil → store → collector → applier の順） | `. -> *` 7 件（**完了**: app.go は `service` のみに依存。Go の許容リストは空） |

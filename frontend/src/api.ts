@@ -4,49 +4,9 @@ import {EventsOn} from '../wailsjs/runtime/runtime'
 import {mockApi} from './mockApi'
 import type * as T from './types'
 
-export interface Api {
-  settings(): Promise<T.Config>
-  settingsStatus(): Promise<T.SettingsStatus>
-  saveSettings(c: T.Config): Promise<void>
-  reindex(rebuild: boolean): Promise<T.IndexStats>
-  overview(days: number): Promise<T.Overview>
-  listProjects(): Promise<T.ProjectStat[]>
-  listSessions(project: string, days: number, limit: number): Promise<T.Session[]>
-  getSession(id: string): Promise<T.SessionDetail>
-  search(q: string): Promise<T.SearchHit[]>
-  listTargets(): Promise<T.Target[]>
-  listMemories(): Promise<T.MemoryItem[]>
-  listExtensions(): Promise<T.ExtensionsReport>
-  readTarget(path: string): Promise<T.TargetContent>
-  autoSuggestStatus(): Promise<T.AutoSuggestStatus>
-  /** 自動生成された未確認の提案（無ければ null）。適用はしない。 */
-  autoSuggestion(): Promise<T.Proposal | null>
-  dismissAutoSuggestion(): Promise<void>
-  buildDigest(project: string, days: number): Promise<string>
-  generateProposal(req: T.ProposalRequest): Promise<T.Proposal>
-  cancelGeneration(): Promise<void>
-  applyProposal(path: string, content: string, baseHash: string): Promise<T.Manifest>
-  generateSkill(req: T.SkillRequest): Promise<T.SkillProposal>
-  applySkill(name: string, files: T.SkillApplyFile[]): Promise<T.Manifest[]>
-  generateReport(date: string): Promise<T.ReportInfo>
-  listReports(): Promise<T.ReportInfo[]>
-  readReport(date: string): Promise<string>
-  launchdPlist(): Promise<string>
-  listBackups(): Promise<T.BackupEntry[]>
-  getBackup(id: string): Promise<T.BackupEntry>
-  rollback(id: string): Promise<T.Manifest>
-  checkClaude(): Promise<T.ClaudeStatus>
-  wslStatus(): Promise<T.WSLStatus>
-  openDataDir(): Promise<void>
-  /** アプリのバージョン（wails.json 由来。通信なし）。 */
-  version(): Promise<string>
-  /** index:progress / index:done などのイベント購読。解除関数を返す。 */
-  onEvent(name: string, cb: (payload: unknown) => void): () => void
-}
-
 const cast = <U>(p: Promise<unknown>) => p as Promise<U>
 
-export const wailsApi: Api = {
+export const wailsApi: T.Api = {
   settings: () => cast(App.Settings()),
   settingsStatus: () => cast(App.SettingsStatus()),
   saveSettings: (c) => App.SaveSettings(c as never),
@@ -88,4 +48,4 @@ export function isWails(): boolean {
   return typeof window !== 'undefined' && !!(window as unknown as {go?: unknown}).go
 }
 
-export const api: Api = isWails() ? wailsApi : mockApi()
+export const api: T.Api = isWails() ? wailsApi : mockApi()
