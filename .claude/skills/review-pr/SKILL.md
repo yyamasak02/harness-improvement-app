@@ -15,7 +15,7 @@ description: PR を独立レビューエージェント（code-reviewer）にレ
    - 指摘した人（人の指摘なら本人、bot・独立レビューの指摘ならユーザー）の合意を得るまで修正を始めない
 5. 合意した範囲を直す（テストも）。別の PR にすると合意した指摘は `create-issue` で起票する。`type/` は指摘の中身で選ぶ（挙動の不具合は `type/bug`、機能の不足は `type/feature`、構造・保守性は `type/tech-debt`、テストの不足は `type/test`）。直したら `bash scripts/ship.sh ...`（既存 PR には push だけ行う）→ **手順 2 に戻って再レビュー**（head が進むと過去の承認は無効）。
    - 3 周しても APPROVE にならない場合は `docs/blockers.md` に記録して次へ。
-6. APPROVE を得て、指摘が残っていなければ `bash scripts/merge-pr.sh [N]`（head への承認マーカーと CI 成功を検査してから squash マージ。`gh pr merge` の直接実行は禁止）。
+6. APPROVE を得て、指摘が残っていなければ `bash scripts/merge-pr.sh [N]`（head への承認マーカーと CI 成功を検査してから squash マージ。`gh pr merge` の直接実行は禁止）。「指摘が残っている」とは、直しておらず、対応しないことや別の PR にすることの同意も無い指摘があることをいう。
 7. レビューが挙げたフォローアップ候補は `create-issue` で起票する。レビューで見つかった再発しうる問題は `scripts/check-rules.sh` に機械化する（`quality.md` 7）。
 
 ## 1 MR 1 レビューの意味

@@ -115,7 +115,7 @@ if [ "$branch" != "main" ] && [ $gh_ok -eq 1 ]; then
       elif [ "$verdict" = "REQUEST_CHANGES" ]; then
         decide "PR #$pr は REQUEST_CHANGES → review-pr skill の手順 4・5（指摘ごとの解釈・対応案・範囲を返答 → 合意 → 合意した範囲を直す）。指摘は bash scripts/gh-read.sh pr $pr と bash scripts/gh-read.sh review-comments $pr で読む"
       elif [ "$verdict" = "APPROVE" ]; then
-        decide "PR #$pr は APPROVE かつ CI 成功 → bash scripts/gh-read.sh pr $pr と bash scripts/gh-read.sh review-comments $pr で指摘を確認する。指摘（minor・bot・人）が残っていれば review-pr skill の手順 4・5、無ければ bash scripts/merge-pr.sh $pr でマージする"
+        decide "PR #$pr は APPROVE かつ CI 成功 → bash scripts/gh-read.sh pr $pr と bash scripts/gh-read.sh review-comments $pr で指摘を確認する。指摘（minor・bot・人）が残っていれば review-pr skill の手順 4・5、無ければ bash scripts/merge-pr.sh $pr でマージする（「指摘が残っている」の定義は review-pr skill の手順 6）"
       fi
     fi
   fi
