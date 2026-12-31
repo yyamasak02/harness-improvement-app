@@ -397,6 +397,26 @@ for f in .env .env.local frontend/.env; do
 done
 rm -rf "$pv"
 
+if dn_out=$(python3 -I scripts/test_discord_notify.py 2>&1); then echo "ok: discord_notify のテスト"; else echo "NG: discord_notify のテスト"; printf '%s\n' "$dn_out"; fail=1; fi
+case "$(printf '{"tool_name":"Write","tool_input":{"file_path":"/w/scripts/discord_notify.py","content":"x"}}' | HARNESS_APPROVAL_DIR="$tmp/dn" python3 -I scripts/hooks/pre_tool_guard.py)" in *'"deny"'*) echo "ok: discord_notify.py は境界ファイル（評価なしの変更は拒否）" ;; *) echo "NG: discord_notify.py が保護されていない"; fail=1 ;; esac
+dn="$tmp/dn-repo"; mkdir -p "$dn/scripts/hooks"; cp scripts/hooks/run_from_main.py "$dn/scripts/hooks/"
+(cd "$dn" && git init -q -b main && git config user.email t@example.com && git config user.name t && git add -A && git commit -qm "chore: base")
+printf 'import sys\nopen("ran", "a").write(" ".join(sys.argv[1:]) + sys.stdin.read())\n' > "$dn/scripts/discord_notify.py"
+# settings.json で discord_notify.py を呼ぶフックを、ダミーのリポジトリで実行する。
+# Arguments:
+#   $1: フックのイベント名（例: Stop、Notification）
+dn_fire() {
+  python3 -I -c 'import json,sys; print(next(h["command"] for g in json.load(open(sys.argv[2]))["hooks"][sys.argv[1]] for h in g["hooks"] if "discord_notify.py" in h["command"]))' "$1" .claude/settings.json > "$tmp/dn-hook.sh" 2>/dev/null \
+    && (cd "$dn" && printf '{}' | CLAUDE_PROJECT_DIR="$dn" sh "$tmp/dn-hook.sh") >/dev/null 2>&1
+}
+dn_fire Stop && [ ! -e "$dn/ran" ] && echo "ok: 通知フックは main に無い版を実行しない" || { echo "NG: 通知フックが main に無い版を実行する・設定が無い"; fail=1; }
+(cd "$dn" && git add -A && git commit -qm "chore: add")
+printf 'open("ran", "a").write("作業中の版")\n' > "$dn/scripts/discord_notify.py"
+for ev in Notification PermissionRequest PreToolUse Stop UserPromptSubmit; do
+  rm -f "$dn/ran"; dn_fire "$ev" && [ "$(cat "$dn/ran" 2>/dev/null)" = "hook{}" ] && echo "ok: $ev の通知フックは main の版に入力を渡して実行する" || { echo "NG: $ev の通知フックが main の版を実行しない"; fail=1; }
+done
+[ "$(grep -c 'show main:scripts/hooks/run_from_main.py' .claude/settings.json)" = 5 ] && echo "ok: 通知フックの起動の処理は run_from_main.py にまとまっている" || { echo "NG: 通知フックが run_from_main.py を使っていない"; fail=1; }
+
 # 生成物（__pycache__ / .pyc）の追跡を check-rules が検出する（ローカルパス入りのバイナリがコミットされた実例の回帰）
 mkdir -p scripts/__pycache__ && printf 'x' > scripts/__pycache__/zz_selftest.cpython-312.pyc && git add -f scripts/__pycache__/zz_selftest.cpython-312.pyc >/dev/null 2>&1
 expect_fail "追跡された .pyc の検出" bash scripts/check-rules.sh

@@ -12,6 +12,7 @@ description: 開発プロセスでの個人情報・秘密の外部流出防止�
 | コミットの作者・コミッターのメール | noreply のみ許可（pre-push・CI） | 同上（`range`） |
 | issue / PR / コメント / レビューの本文 | `gh` を直接実行せず `scripts/gh-post.sh` 経由（投稿前に検査）。行ごとのレビューコメントへの返信も `gh-post.sh pr reply` で同じ検査を通す（送信先はこのリポジトリの PR に固定）。直接実行（`gh api` を含む）は deny | `scripts/gh-post.sh`・`.claude/settings.json` |
 | PR タイトル・本文 | CI の pr-policy で検査 | `ci.yml` |
+| Discord への通知・報告（Webhook） | `scripts/discord_notify.py` 経由のみ。送信先は `https://discord.com` の Webhook に固定し、リダイレクトを追わない。本文とスレッド名は、送信前に `check-privacy.sh` と同じ検査を通し、検出したら送らない。メンションは `.env` の `DISCORD_MENTION_USER_ID` の 1 人だけに限る（既定はなし）。書式に沿った要約と GitHub のリンクだけを送り、差分・ログ・会話の内容は送らない。フックからはイベントの種類ごとの固定文だけを送り、入力（`message`・`tool_input`・`last_assistant_message` など）は判定だけに使う。Webhook の URL は秘密として扱い、メインの作業ツリーの `.env`（`DISCORD_WEBHOOK_URL`・権限 600・追跡しない）か環境変数だけに置く | `scripts/discord_notify.py`・`.claude/settings.json` |
 | モデルに読ませるローカルファイル | 実セッションログ（`~/.claude/projects`）・`~/.claude.json`・`~/.config/gh`・`~/.gnupg`・`.env`・`~/.ssh`・`~/.aws` の Read を deny | `.claude/settings.json` |
 | 外部通信 | `curl` / `wget` / `nc` / `scp` / `rsync` / `ssh` を deny。WebFetch は許可ドメインのみ | 同上 |
 
