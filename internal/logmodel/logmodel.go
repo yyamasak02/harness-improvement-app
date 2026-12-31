@@ -1,5 +1,6 @@
-// Package logmodel は、セッションログの取り込み結果を表す値の型（collector が作り、store が保存する）。
-// 依存の向きを逆転するため、どちらにも属さない基盤層に置く。
+// Package logmodel は、セッションログの取り込み結果と集計の条件・結果を表す値の型。
+// 取り込み結果は collector が作り store が保存する。集計の条件・結果は digest と store が使う。
+// 依存の向きを逆転するため、どのパッケージにも属さない基盤層に置く。
 package logmodel
 
 // Session は 1 セッションの集計。
@@ -50,4 +51,23 @@ type FileState struct {
 	Size        int64
 	MtimeNs     int64
 	BrokenLines int
+}
+
+// Filter は、集計の対象を期間とプロジェクトで絞るための条件。
+type Filter struct {
+	// Project は対象のプロジェクトのディレクトリ名。空なら全プロジェクトを対象にする。
+	Project string
+	// Since は対象の期間の開始時刻。RFC 3339 形式の UTC（例: 2026-12-01T00:00:00Z）で表す。
+	Since string
+}
+
+// PeriodStats は、期間内のセッションの合計を表す値。
+type PeriodStats struct {
+	Sessions      int
+	UserMsgs      int
+	AssistantMsgs int
+	ToolErrors    int
+	Corrections   int
+	InputTokens   int
+	OutputTokens  int
 }
