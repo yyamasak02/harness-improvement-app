@@ -19,7 +19,7 @@ description: 独立した複数の issue を、git worktree とサブエージ�
 
 ## 3. レビューとマージ
 - PR ごとに `review-pr` skill で `code-reviewer` を**別々に**起動する。レビューも並列に走らせてよい（バックグラウンド）。承認は head ごと。
-- マージは **1 本ずつ** `bash scripts/merge-pr.sh <N>` を**メインの作業ツリーで**実行する（親が `EnterWorktree` で入っているなら `ExitWorktree` で戻ってから。worktree から実行すると、マージ後の `git switch main` が「main は別の作業ツリーで使用中」で失敗する）。先にマージした PR で main が進んだら、残りの PR は `git merge origin/main`（履歴を書き換えない）してから CI を待ち、必要なら再レビュー。
+- マージは **1 本ずつ** `bash scripts/merge-pr.sh <N>` を**メインの作業ツリーで**実行する（親が `EnterWorktree` で入っているなら `ExitWorktree` で戻ってから。worktree から実行すると、マージ後の `git switch main` が「main は別の作業ツリーで使用中」で失敗する）。先にマージした PR で main が進んだら、残りの PR は `git merge origin/main`（履歴を書き換えない）してから CI を待ち、必要なら再レビュー。指摘が残っている PR はマージせず、`review-pr` skill の手順 4・5 で対応する（「指摘が残っている」の定義は `review-pr` skill の手順 6）。
 - 競合が出たら、後続の PR を出した側が解消する。解消できなければ `docs/blockers.md` に記録して次へ。
 
 ## 4. 守ること
