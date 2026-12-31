@@ -113,7 +113,7 @@ if [ "$branch" != "main" ] && [ $gh_ok -eq 1 ]; then
       elif [ "$verdict" = "NONE" ]; then
         decide "PR #$pr に現在の head への独立レビューが無い → review-pr skill でレビューを依頼する"
       elif [ "$verdict" = "REQUEST_CHANGES" ]; then
-        decide "PR #$pr は REQUEST_CHANGES → 最新のレビューコメント（gh pr view $pr --comments）の blocker/major を直し、再レビューを受ける"
+        decide "PR #$pr は REQUEST_CHANGES → review-pr skill の手順 4・5（指摘ごとの解釈・対応案・範囲を返答 → 合意 → 合意した範囲を直す）。指摘は bash scripts/gh-read.sh pr $pr と bash scripts/gh-read.sh review-comments $pr で読む"
       elif [ "$verdict" = "APPROVE" ]; then
         decide "PR #$pr は APPROVE かつ CI 成功 → bash scripts/merge-pr.sh $pr でマージする"
       fi
