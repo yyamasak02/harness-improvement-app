@@ -1,5 +1,4 @@
 // ブラウザ単体（npm run dev）やテスト用の mock 実装。状態はメモリ上のみ。
-import type {Api} from './api'
 import type * as T from './types'
 
 const sessions: T.Session[] = [
@@ -28,7 +27,7 @@ const memTargets: T.Target[] = [
   {kind: 'memory', path: '/home/demo/.claude/projects/-home-demo-app/memory/feedback-copy.md', label: '-home-demo-app/feedback-copy.md', exists: true},
 ]
 
-export function mockApi(): Api {
+export function mockApi(): T.Api {
   const files: Record<string, string> = {
     [memTargets[0].path]: '---\nname: feedback\n---\n\n応答は日本語で行う。\n',
     [memTargets[1].path]: '---\nname: feedback-copy\n---\n\n応答は日本語で行う。\n',
