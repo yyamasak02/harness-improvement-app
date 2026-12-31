@@ -381,6 +381,20 @@ for form in "-b=$phone" "-b$phone" "--body=$phone" "-t$phone"; do
 done
 printf 'x@example.evil.io\n' | bash scripts/check-privacy.sh text >/dev/null 2>&1 && { echo "NG: example を装ったメールを通した"; fail=1; } || echo "ok: example.evil.io のようなメールは検出"  # privacy-allow: 検出テスト用のダミー
 GH_POST_DRY_RUN=1 bash scripts/gh-post.sh repo delete x >/dev/null 2>&1 && { echo "NG: gh-post が許可外のサブコマンドを通した"; fail=1; } || echo "ok: gh-post は許可外のサブコマンドを拒否"
+dw_path="webhooks/$(printf '1%.0s' $(seq 18))/$(printf 'aB3_-%.0s' $(seq 13))"; dw_host="discord$(printf .com)"
+for u in "https://$dw_host/api/$dw_path" "https://$dw_host/api/v10/$dw_path" "https://ptb.$dw_host/api/$dw_path" "https://canary.$dw_host/api/$dw_path" "https://discordapp$(printf .com)/api/$dw_path" "HTTPS://DISCORD$(printf .COM)/api/$dw_path" "$dw_host/api/$dw_path" "[x](https://$dw_host/api/$dw_path?wait=true)" "DISCORD_WEBHOOK_URL=https://$dw_host/api/$dw_path/slack"; do
+  dw_out=$(printf 'text %s end\n' "$u" | bash scripts/check-privacy.sh text 2>&1) && { echo "NG: Discord の Webhook URL を検出できない: ${u%%webhooks*}"; fail=1; } || echo "ok: Discord の Webhook URL を検出: ${u%%webhooks*}"
+  case "$dw_out" in *"${dw_path##*/}"*) echo "NG: 検出の表示に Webhook のトークンが出る"; fail=1 ;; esac
+done
+for u in "https://$dw_host/api/webhooks/<id>/<token>" "https://$dw_host/api/webhooks/{webhook.id}/{webhook.token}" "https://$dw_host/channels/1/2" "https://docs.$dw_host/developers/resources/webhook" "https://github.com/demo/app/settings/hooks/123456"; do
+  printf '%s\n' "$u" | bash scripts/check-privacy.sh text >/dev/null 2>&1 && echo "ok: Webhook URL ではないものは誤検出しない: $u" || { echo "NG: 誤検出: $u"; fail=1; }
+done
+printf 'https://%s/api/%s\n' "$dw_host" "$dw_path" > "$pv/dw.md"
+GH_POST_DRY_RUN=1 bash scripts/gh-post.sh issue create --title t --body-file "$pv/dw.md" >/dev/null 2>&1 && { echo "NG: gh-post が Webhook URL 入りの本文を通した"; fail=1; } || echo "ok: gh-post は Webhook URL 入りの本文の投稿を止める"
+printf '+++ b/a.txt\n@@ -0,0 +1 @@\n+https://%s/api/%s\n' "$dw_host" "$dw_path" | python3 -I scripts/privacy_scan.py diff >/dev/null 2>&1 && { echo "NG: 差分の Webhook URL を検出できない"; fail=1; } || echo "ok: 差分の Webhook URL を検出"
+for f in .env .env.local frontend/.env; do
+  case "$(git check-ignore -v --no-index "$f" 2>/dev/null)" in .gitignore:*) echo "ok: $f は .gitignore で無視される" ;; *) echo "NG: $f が .gitignore で無視されない"; fail=1 ;; esac
+done
 rm -rf "$pv"
 
 # 生成物（__pycache__ / .pyc）の追跡を check-rules が検出する（ローカルパス入りのバイナリがコミットされた実例の回帰）
