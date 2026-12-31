@@ -5,7 +5,7 @@ description: リリース（バージョン確定・CHANGELOG・タグ作成・R
 前提: `.claude/rules/release.md` を読む。
 
 ## 定期リリース（自律的に進める）
-- `bash scripts/status.sh` が「リリース候補（DUE <版>）」を示したら、**ユーザーの指示を待たずに**この skill を手順 1〜3 まで最後まで進める（準備 PR → 独立レビュー → `merge-pr.sh` → ローカルのタグ作成）。ユーザーに依頼するのは**タグの push だけ**。
+- `bash scripts/status.sh` が「リリース候補（DUE <版>）」を示したら、**ユーザーの指示を待たずに**この skill を手順 1〜3 まで最後まで進める（準備 PR → 独立レビュー → `merge-pr.sh` → ローカルのタグ作成）。ユーザーに依頼するのは**タグの push だけ**。ただし、レビューの指摘があれば、対応案の合意までその PR を止め、ほかの作業は進める（`.claude/rules/quality.md` の「レビューの扱い」）。
 - 判定の条件（`scripts/release_plan.py due`）: `[Unreleased]` が空でない／項目 5 件以上、または前回のタグから 7 日以上／open な p0 が無い／main の CI が成功／open な PR が無い。
 - 正式版（`v0.1.0`）は人の確認（#25 #26 #52）待ち。それまでは `0.1.0-rc.N` で定期的に出す（status.sh が次の rc 番号を示す）。
 

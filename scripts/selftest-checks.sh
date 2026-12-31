@@ -104,7 +104,8 @@ case "$args" in
     if [ "$GH_SCENARIO" = nopr ]; then echo "no pull requests found for branch \"feat/x\"" >&2; exit 1; fi
     if [ "$GH_SCENARIO" = prerror ]; then echo "error connecting to api.github.com" >&2; exit 1; fi
     echo 7; exit 0 ;;
-  "pr view 7 --json state --jq .state") [ "$GH_SCENARIO" = merged ] && echo MERGED || echo OPEN; exit 0 ;;
+  "pr view 7 --json state --jq .state")
+    case "$GH_SCENARIO" in merged) echo MERGED ;; closed) echo CLOSED ;; *) echo OPEN ;; esac; exit 0 ;;
   "pr view 7 --json title --jq .title") echo "テスト PR"; exit 0 ;;
   "pr view 7 --json headRefOid --jq .headRefOid") echo "$GH_HEAD"; exit 0 ;;
   "pr view 7 --json comments,reviews")
@@ -168,7 +169,16 @@ expect_next cifail "CI が失敗" "CI 失敗"
 expect_next cipend "CI が実行中" "CI 実行中"
 expect_next none "独立レビューが無い" "head への独立レビューが無い"
 expect_next reqchg "REQUEST_CHANGES" "REQUEST_CHANGES"
+expect_next reqchg "指摘ごとの解釈・対応案・範囲を返答 → 合意 → 合意した範囲を直す" "REQUEST_CHANGES では、対応案を返答して合意を得てから直すと案内する"
+expect_next reqchg "gh-read.sh pr 7" "REQUEST_CHANGES の指摘は gh-read.sh で読む"
+expect_next reqchg "gh-read.sh review-comments 7" "REQUEST_CHANGES の行ごとの指摘は gh-read.sh で読む"
+expect_not_next reqchg "gh pr view" "REQUEST_CHANGES"
 expect_next approve "merge-pr.sh" "APPROVE かつ CI 成功"
+expect_next approve "指摘（minor・bot・人）が残っていれば review-pr skill の手順 4・5、無ければ" "APPROVE でも指摘が残っていればマージしないと案内する"
+expect_next approve "gh-read.sh pr 7" "APPROVE の指摘は gh-read.sh で確認する"
+expect_next approve "gh-read.sh review-comments 7" "APPROVE の行ごとの指摘は gh-read.sh で確認する"
+expect_next closed "gh-read.sh pr 7" "クローズ済みの PR の理由は gh-read.sh で確認する"
+expect_not_next closed "gh pr view" "PR がクローズ済み"
 expect_next merged "マージ済み" "PR がマージ済み"
 expect_not_next merged "merge-pr.sh" "PR がマージ済み"
 # main がクリーンなときの次の issue: needs-human を除き、優先度 → v0.1 を先 → 番号

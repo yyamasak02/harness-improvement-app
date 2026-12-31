@@ -90,7 +90,7 @@ if [ "$branch" != "main" ] && [ $gh_ok -eq 1 ]; then
     if [ "$state" = "MERGED" ]; then
       decide "PR #$pr はマージ済み → git switch main && git pull し、不要なブランチを削除する。docs/handoff.md を更新する"
     elif [ "$state" = "CLOSED" ]; then
-      decide "PR #$pr はクローズ済み（未マージ）→ 理由を確認（gh pr view $pr --comments）。再開するなら新しい PR を作る"
+      decide "PR #$pr はクローズ済み（未マージ）→ 理由を確認（bash scripts/gh-read.sh pr $pr）。再開するなら新しい PR を作る"
     else
       head=$(g pr view "$pr" --json headRefOid --jq .headRefOid)
       verdict=$(g pr view "$pr" --json comments,reviews | bash scripts/review-verdict.sh "${head:-none}" "$owner,app/github-actions,github-actions[bot],app/claude,claude[bot]" 2>/dev/null || echo NONE)
@@ -113,9 +113,9 @@ if [ "$branch" != "main" ] && [ $gh_ok -eq 1 ]; then
       elif [ "$verdict" = "NONE" ]; then
         decide "PR #$pr に現在の head への独立レビューが無い → review-pr skill でレビューを依頼する"
       elif [ "$verdict" = "REQUEST_CHANGES" ]; then
-        decide "PR #$pr は REQUEST_CHANGES → 最新のレビューコメント（gh pr view $pr --comments）の blocker/major を直し、再レビューを受ける"
+        decide "PR #$pr は REQUEST_CHANGES → review-pr skill の手順 4・5（指摘ごとの解釈・対応案・範囲を返答 → 合意 → 合意した範囲を直す）。指摘は bash scripts/gh-read.sh pr $pr と bash scripts/gh-read.sh review-comments $pr で読む"
       elif [ "$verdict" = "APPROVE" ]; then
-        decide "PR #$pr は APPROVE かつ CI 成功 → bash scripts/merge-pr.sh $pr でマージする"
+        decide "PR #$pr は APPROVE かつ CI 成功 → bash scripts/gh-read.sh pr $pr と bash scripts/gh-read.sh review-comments $pr で指摘を確認する。指摘（minor・bot・人）が残っていれば review-pr skill の手順 4・5、無ければ bash scripts/merge-pr.sh $pr でマージする（「指摘が残っている」の定義は review-pr skill の手順 6）"
       fi
     fi
   fi
@@ -203,7 +203,7 @@ print("unknown" if not runs else (runs[0].get("conclusion") or runs[0].get("stat
     echo "  前回のタグ: ${last_tag:-なし}${last_tag_date:+（$last_tag_date）} / ${release}"
     case "$release" in
       DUE*) rel_ver=$(echo "$release" | cut -d' ' -f2)
-        decide "リリース候補（${release#DUE }）→ ユーザーの指示を待たずに release skill を最後まで進める（release.sh prepare $rel_ver → 準備 PR → 独立レビュー → merge-pr.sh → release.sh tag $rel_ver）。タグの push だけをユーザーに依頼する" ;;
+        decide "リリース候補（${release#DUE }）→ ユーザーの指示を待たずに release skill を最後まで進める（release.sh prepare $rel_ver → 準備 PR → 独立レビュー → merge-pr.sh → release.sh tag $rel_ver）。タグの push だけをユーザーに依頼する。レビューの指摘があれば、対応案の合意までその PR を止め、ほかの作業は進める" ;;
     esac
     pre=""; [ "${open_prs:-0}" -gt 0 ] && pre="open な PR が ${open_prs} 件ある → 各 PR のレビュー・CI・マージを先に進める（resume の表）。並行して "
     plan=$(printf '%s' "$issues_json" | python3 -I scripts/parallel_plan.py --exclude "$busy" --trusted "$TRUSTED" 2>/dev/null || echo NONE)
