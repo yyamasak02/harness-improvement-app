@@ -30,11 +30,18 @@ ENV = {N.KEY: URL}
 
 def notice(**changes):
     """全項目がそろった通知を作る。値が None の項目は除く。"""
-    base = {"kind": "判断が必要", "what": "設定の変更に承認が要る", "ask": "案を選ぶ", "options": ["案 A", "案 B"],
-            "recommend": "案 A（戻しやすい）", "if_ignored": "作業が止まる", "link": LINK,
+    base = {"kind": "判断が必要", "summary": "設定の案を選ぶ", "what": "設定の変更に承認が要る", "ask": "案を選ぶ",
+            "options": ["案 A", "案 B"], "recommend": "案 A（戻しやすい）", "if_ignored": "作業が止まる", "link": LINK,
             "issue": 1, "title": "設定の変更"}
     base.update(changes)
     return {k: v for k, v in base.items() if v is not None}
+
+
+def progress(**changes):
+    """進捗の通知を作る。値が None の項目は除く。"""
+    base = {"kind": "進捗", "what": "レビューで承認された", "changes": "指摘を同意の後に直す", "next": "1. CI を確認する\n2. マージする",
+            "ask": None, "options": None, "recommend": None, "if_ignored": None}
+    return notice(**{**base, **changes})
 
 
 class FakePost:
@@ -94,17 +101,48 @@ class FakeConnection:
 
 class RenderTest(unittest.TestCase):
     def test_all_fields(self):
-        text = N.render(notice())
-        for want in ("【判断が必要】", "何が起きたか", "してほしいこと", "1. 案 A", "2. 案 B", "推奨", "放置した場合", LINK):
-            self.assertIn(want, text)
+        self.assertEqual(N.render(notice()).split("\n"), [
+            "# 【判断が必要】設定の案を選ぶ", "## 何が起きたか", "設定の変更に承認が要る", "## してほしいこと", "案を選ぶ",
+            "## 選択肢", "1. 案 A", "2. 案 B", "## 推奨", "案 A（戻しやすい）", "## 放置した場合", "作業が止まる",
+            "## 見る場所", LINK])
+
+    def test_progress(self):
+        self.assertEqual(N.render(progress()).split("\n"), [
+            "# 【進捗】設定の案を選ぶ", "## 終わったこと", "レビューで承認された", "## これから変わること", "指摘を同意の後に直す",
+            "## 次の予定", "1. CI を確認する", "2. マージする", "## してほしいこと", "なし", "## 見る場所", LINK])
+        for key in ("summary", "what", "changes", "next", "link"):
+            with self.subTest(key), self.assertRaises(N.NotifyError):
+                N.render(progress(**{key: None}))
+
+    def test_approval_request_needs_same_items_as_decision(self):
+        self.assertEqual(N.REQUIRED["承認のお願い"], N.REQUIRED["判断が必要"])
+        self.assertTrue(N.render(notice(kind="承認のお願い")).startswith("# 【承認のお願い】設定の案を選ぶ\n"))
+
+    def test_every_kind_has_heading(self):
+        for kind in N.REQUIRED:
+            with self.subTest(kind):
+                text = N.render(notice(kind=kind, changes="なし", next="なし"))
+                self.assertTrue(text.startswith("# 【%s】設定の案を選ぶ\n## " % kind))
 
     def test_report_without_ask_says_none(self):
-        self.assertIn("してほしいこと**: なし", N.render(notice(kind="報告", ask=None)))
+        self.assertIn("## してほしいこと\nなし", N.render(notice(kind="報告", ask=None)))
+
+    def test_headings_cannot_be_injected(self):
+        for value in ("# 偽", "本文\n## 偽", "本文\n  ### 偽", "- # 偽", "> # 偽", "1. ## 偽", "-# 偽", "本文\r# 偽", "本文\u2028# 偽"):
+            for key in ("what", "ask", "recommend", "if_ignored", "changes", "next"):
+                with self.subTest("%s %r" % (key, value)), self.assertRaisesRegex(N.NotifyError, "見出し"):
+                    N.render(notice(**{key: value}))
+            with self.subTest("選択肢 %r" % value), self.assertRaises(N.NotifyError):
+                N.render(notice(options=["案 A", value]))
+        self.assertIn("\n#312 を直した\n- 一覧", N.render(notice(what="#312 を直した\n- 一覧")))
 
     def test_rejects(self):
         cases = {
             "種類が不正": notice(kind="その他"),
             "種類が文字列でない": notice(kind=["報告"]),
+            "要約が無い": notice(summary=None),
+            "要約が 2 行": notice(summary="a\nb"),
+            "要約が長い": notice(summary="あ" * (N.SUMMARY_MAX + 1)),
             "推奨が無い": notice(recommend=None),
             "リンクが無い": notice(link=None),
             "選択肢が 1 件": notice(options=["案 A"]),
@@ -262,6 +300,22 @@ class SendTest(RepoCase):
         self.assertTrue(records.use_id("質問（%s）" % notice_id))
         self.assertFalse(records.use_id("質問（%s）" % notice_id))
 
+    def test_only_kinds_that_need_reply_return_id(self):
+        for kind in N.REQUIRED:
+            with self.subTest(kind):
+                notice_id = self.send(FakeForum(), kind=kind, changes="なし", next="なし", issue=None, title=None)
+                self.assertEqual(notice_id is not None, kind in ("判断が必要", "承認のお願い", "停止"))
+        self.assertEqual(len(N.Records(self.root)._names("id-")), 3)
+
+    def test_expired_id_is_rejected(self):
+        now = 1_800_000_000.0
+        records = N.Records(self.root, lambda: now)
+        fresh, old = records.new_id(), records.new_id()
+        now += N.RECORD_KEEP_SECONDS
+        self.assertTrue(records.use_id(fresh))
+        now += 1
+        self.assertFalse(records.use_id(old))
+
     def test_one_thread_per_issue(self):
         post = FakeForum()
         self.send(post)
@@ -353,10 +407,12 @@ class SendTest(RepoCase):
         self.send(post)
         self.send(post, {**ENV, N.MENTION_KEY: WEBHOOK_ID})
         self.assertEqual([c[1]["allowed_mentions"] for c in post.calls], [{"parse": []}, {"users": [WEBHOOK_ID]}])
-        self.assertTrue(post.calls[1][1]["content"].startswith("<@%s>\n" % WEBHOOK_ID))
+        self.assertEqual([c[1]["content"] for c in post.calls], [N.render(notice()), N.render(notice()) + "\n<@%s>" % WEBHOOK_ID])
+        self.send(post, what="@everyone <@%s>" % ("2" * 18))
+        self.assertEqual(post.calls[2][1]["allowed_mentions"], {"parse": []})
 
     def test_privacy_hit_is_not_sent(self):
-        for field in ("what", "ask", "recommend", "if_ignored", "title"):
+        for field in ("summary", "what", "changes", "next", "ask", "recommend", "if_ignored", "title"):
             with self.subTest(field):
                 post = FakePost()
                 with self.assertRaises(N.NotifyError) as e:
@@ -374,7 +430,7 @@ class HookTest(RepoCase):
 
     def setUp(self):
         super().setUp()
-        self.now = 1_800_000_000.0
+        self.now = time.time()
         self.forum = FakeForum()
 
     def fire(self, name, post=None, environ=ENV, **fields):
@@ -391,12 +447,17 @@ class HookTest(RepoCase):
     def test_every_notification_type_sends_fixed_text(self):
         for kind in N.NOTIFICATION_NOTICES:
             with self.subTest(kind):
-                self.assertEqual(len(self.fire("Notification", notification_type=kind)[1]), 1)
+                want = N.render(N.NOTIFICATION_NOTICES[kind], ("summary", "ask"))
+                self.assertEqual(self.fire("Notification", notification_type=kind)[1], [want])
+                self.assertEqual(want.startswith("# 【承認のお願い】"), kind == "permission_prompt")
 
     def test_hook_notices_share_one_thread(self):
-        self.fire("PermissionRequest", tool_name="Bash")
-        self.fire("Notification", notification_type="idle_prompt", session_id="s2")
+        self.assertEqual(len(self.fire("PermissionRequest", tool_name="Bash")[1]), 1)
+        self.assertEqual(len(self.fire("Notification", notification_type="idle_prompt", session_id="s2")[1]), 1)
         self.assertEqual(list(self.forum.threads.values()), [N.COMMON_THREAD[1]])
+        thread_id, = self.forum.threads
+        self.assertEqual(self.forum.calls[0][1]["thread_name"], N.COMMON_THREAD[1])
+        self.assertTrue(self.forum.calls[1][0].endswith("&thread_id=" + thread_id))
 
     def test_ignores_other_events(self):
         for fields in ({"notification_type": "auth_success"}, {"notification_type": ["x"]}, {}):
@@ -408,18 +469,109 @@ class HookTest(RepoCase):
         for tool in list(N.PERMISSION_NOTICES) + ["mcp__x__" + self.SECRET]:
             with self.subTest(tool):
                 out, sent = self.fire("PermissionRequest", tool_name=tool, tool_input={"command": self.SECRET})
-                self.assertEqual((out, len(sent)), (None, 1))
+                want = N.render(N.PERMISSION_NOTICES.get(tool, N.NOTIFICATION_NOTICES["permission_prompt"]), ("summary", "ask"))
+                self.assertEqual((out, sent), (None, [want]))
+                self.assertTrue(want.startswith("# 【承認のお願い】"))
         self.now += 6
         self.assertEqual(self.fire("Notification", notification_type="permission_prompt")[1], [])
         self.assertEqual(len(self.fire("Notification", notification_type="permission_prompt", session_id="s2")[1]), 1)
         self.now += N.SAME_PROMPT_SECONDS
         self.assertEqual(len(self.fire("Notification", notification_type="permission_prompt")[1]), 1)
 
+    def test_overlapping_hooks_send_once(self):
+        prompt = ("PermissionRequest", {"tool_name": "Bash"})
+        ask = ("PreToolUse", {"tool_name": "AskUserQuestion", "tool_input": {}})
+        self.fire("Notification", notification_type="agent_completed")
+        for n, (name, fields) in enumerate([prompt, ask] * 5):
+            session, before = "overlap%d" % n, len(self.forum.calls)
+            barrier, errors = threading.Barrier(2), []
+
+            def work(event, more):
+                try:
+                    barrier.wait()
+                    N.Hook({"hook_event_name": event, "session_id": session, **more}, self.root, self.forum,
+                           lambda s: None, ENV, lambda: self.now).run()
+                except Exception as e:
+                    errors.append(e)
+            workers = [threading.Thread(target=work, args=a) for a in
+                       ((name, fields), ("Notification", {"notification_type": "permission_prompt"}))]
+            for w in workers:
+                w.start()
+            for w in workers:
+                w.join()
+            self.assertEqual((errors, len(self.forum.calls) - before), ([], 1))
+
+    def test_claim_succeeds_once(self):
+        got = []
+        barrier = threading.Barrier(8)
+
+        def work():
+            barrier.wait()
+            got.append(N.Records(self.root, lambda: self.now).claim("permission", "s1"))
+        workers = [threading.Thread(target=work) for _ in range(8)]
+        for w in workers:
+            w.start()
+        for w in workers:
+            w.join()
+        self.assertEqual(len([g for g in got if g]), 1)
+
+    def test_mark_is_set_before_sending(self):
+        def post(path, body):
+            self.assertEqual(self.fire("Notification", notification_type="permission_prompt")[1], [])
+            return self.forum(path, body)
+        post.calls = []
+        self.fire("Notification", notification_type="agent_completed")
+        self.assertIsNone(self.fire("PermissionRequest", post, tool_name="Bash")[0])
+        self.assertEqual(len(self.forum.calls), 2)
+
+    def test_failed_send_releases_mark(self):
+        for name, fields, late in (("PermissionRequest", {"tool_name": "Bash"}, "permission_prompt"),
+                                   ("PreToolUse", {"tool_name": "AskUserQuestion", "tool_input": {}}, "idle_prompt")):
+            with self.subTest(name):
+                self.now += N.OVERLAP_SECONDS + 1
+                self.fire(name, FakePost((500, None, b"")), **fields)
+                self.assertEqual(len(self.fire("Notification", notification_type=late)[1]), 1)
+
+    def test_failure_keeps_mark_of_next_prompt(self):
+        records = N.Records(self.root, lambda: self.now)
+        old = records.claim("permission", "s1", first=True)
+        records.claim("permission", "s1", first=True)
+        records.release("permission", "s1", old)
+        self.assertEqual(self.fire("Notification", notification_type="permission_prompt")[1], [])
+
+    def test_late_notification_first_does_not_hide_next_prompt(self):
+        late = {"notification_type": "permission_prompt"}
+        self.assertEqual(len(self.fire("Notification", **late)[1]), 1)
+        self.assertEqual(self.fire("PermissionRequest", tool_name="Bash")[1], [])
+        self.assertEqual(len(self.fire("PermissionRequest", tool_name="Bash")[1]), 1)
+        self.now += N.SAME_PROMPT_SECONDS + 1
+        self.assertEqual(len(self.fire("Notification", **late)[1]), 1)
+        self.now += N.OVERLAP_SECONDS + 1
+        self.assertEqual(len(self.fire("PermissionRequest", tool_name="Bash")[1]), 1)
+
+    def test_idle_after_ask_user_question(self):
+        idle = {"notification_type": "idle_prompt"}
+        for with_id in (True, False):
+            with self.subTest(with_id):
+                text = "どちらにしますか " + (N.Records(self.root, lambda: self.now).new_id() if with_id else "")
+                ask = {"tool_name": "AskUserQuestion", "tool_input": {"questions": [{"question": text}]}}
+                self.assertEqual(len(self.fire("PreToolUse", **ask)[1]), 0 if with_id else 1)
+                self.now += 60
+                self.assertEqual(self.fire("Notification", **idle)[1], [])
+                self.assertEqual(len(self.fire("PreToolUse", tool_name="AskUserQuestion", tool_input={})[1]), 1)
+                self.fire("Stop", last_assistant_message="終わりました。")
+                self.assertEqual(len(self.fire("Notification", **idle)[1]), 1)
+                self.fire("UserPromptSubmit")
+                self.fire("PreToolUse", tool_name="AskUserQuestion", tool_input={})
+                self.now += N.SAME_PROMPT_SECONDS + 1
+                self.assertEqual(len(self.fire("Notification", **idle)[1]), 1)
+                self.fire("UserPromptSubmit")
+
     def test_ask_user_question(self):
         ask = {"tool_name": "AskUserQuestion", "tool_input": {"questions": [{"question": self.SECRET}]}}
         self.assertEqual(len(self.fire("PreToolUse", **ask)[1]), 1)
         self.assertEqual(self.fire("PermissionRequest", **ask)[1], [])
-        ask["tool_input"]["questions"][0]["question"] = "どちらにしますか " + N.Records(self.root).new_id()
+        ask["tool_input"]["questions"][0]["question"] = "どちらにしますか " + N.Records(self.root, lambda: self.now).new_id()
         self.assertEqual(self.fire("PreToolUse", **ask), (None, []))
 
     def test_question_without_notice_is_blocked_once_then_sent(self):
@@ -431,8 +583,22 @@ class HookTest(RepoCase):
         self.fire("UserPromptSubmit")
         self.assertEqual(len(self.fire("Notification", notification_type="idle_prompt")[1]), 1)
 
+    def test_answer_after_block(self):
+        cases = {"【質問なし】": 0, "確認した結果です。\n\n【質問なし】\n": 0, "どちらにしますか？": 1, "送信に失敗しました。": 1,
+                 "【質問なし】と書く規則です。": 1, "> 【質問なし】\nどちらにしますか？": 1, "```\n【質問なし】\n```": 1}
+        for text, count in cases.items():
+            with self.subTest(text):
+                out, _ = self.fire("Stop", last_assistant_message="対応したか？ → はい")
+                self.assertIn("【質問なし】", out["reason"])
+                out, sent = self.fire("Stop", last_assistant_message=text, stop_hook_active=True)
+                self.assertEqual((out, len(sent)), (None, count))
+
+    def test_no_question_line_does_not_skip_first_check(self):
+        out, _ = self.fire("Stop", last_assistant_message="どちらにしますか？\n【質問なし】")
+        self.assertEqual(out["decision"], "block")
+
     def test_question_with_notice_id_passes(self):
-        text = "どちらにしますか？（%s）" % N.Records(self.root).new_id()
+        text = "どちらにしますか？（%s）" % N.Records(self.root, lambda: self.now).new_id()
         self.assertEqual(self.fire("Stop", last_assistant_message=text), (None, []))
         self.assertEqual(self.fire("Stop", last_assistant_message="どちらにしますか？（N-00000000）")[0]["decision"], "block")
 
@@ -446,6 +612,38 @@ class HookTest(RepoCase):
         out, _ = self.fire("UserPromptSubmit")
         self.assertIn("失敗", out["hookSpecificOutput"]["additionalContext"])
         self.assertIsNone(self.fire("UserPromptSubmit")[0])
+
+    def test_failure_stays_in_its_session(self):
+        self.fire("Notification", FakePost((500, None, b"")), notification_type="idle_prompt")
+        for event in ("Stop", "UserPromptSubmit"):
+            self.assertIsNone(self.fire(event, session_id="s2")[0])
+        self.assertIn("失敗", self.fire("Stop")[0]["systemMessage"])
+
+    def test_unexpected_error_is_recorded_without_detail(self):
+        path = os.path.join(self.root, ".env")
+        with open(path, "wb") as fh:
+            fh.write(b"\xff" + self.SECRET.encode())
+        os.chmod(path, 0o600)
+        self.assertEqual(self.fire("Notification", environ={}, notification_type="idle_prompt"), (None, []))
+        self.assertIn(N.UNEXPECTED, self.fire("Stop")[0]["systemMessage"])
+        for error in (PermissionError(self.SECRET), subprocess.TimeoutExpired(self.SECRET, 1)):
+            with self.subTest(type(error).__name__), mock.patch.object(N, "publish", side_effect=error):
+                self.assertIn(N.UNEXPECTED, self.fire("PermissionRequest", tool_name="Bash")[0]["systemMessage"])
+
+    def test_interrupted_send_is_reported_after_limit(self):
+        with mock.patch.object(N, "publish", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            self.fire("Notification", notification_type="idle_prompt")
+        self.now += N.SENDING_MAX_SECONDS
+        self.assertIsNone(self.fire("Stop")[0])
+        self.now += 1
+        self.assertIsNone(self.fire("Stop", session_id="s2")[0])
+        self.assertIn(N.INTERRUPTED, self.fire("Stop")[0]["systemMessage"])
+        self.assertIsNone(self.fire("Stop")[0])
+
+    def test_finished_send_leaves_no_sending_record(self):
+        self.fire("Notification", notification_type="idle_prompt")
+        self.fire("Notification", FakePost((500, None, b"")), notification_type="idle_prompt")
+        self.assertEqual(N.Records(self.root)._names("sending-"), [])
 
     def test_missing_setting_is_reported(self):
         out, sent = self.fire("PermissionRequest", environ={}, tool_name="Bash")
@@ -465,9 +663,11 @@ class HookTest(RepoCase):
 
     def test_has_question(self):
         yes = ["どちらにしますか？", "進めてよいですか。", "A と B のどちらがよいでしょうか", "案を選んでください。", "承認をお願いします。",
-               "Which one?", "**進めますか？**\n\n- A\n- B", "> 引用\n\nどちらにしますか？", "```\nx\n```\n> 引用\n続けてよいですか？"]
+               "Which one?", "**進めますか？**\n\n- A\n- B", "> 引用\n\nどちらにしますか？", "```\nx\n```\n> 引用\n続けてよいですか？",
+               "進めましょうか。", "どちらにしましょうか", "ご判断ください。", "ご確認ください。", "どれにするか教えて。", "どれにするか教えて",
+               "結果をお知らせください。", "ご意見をお聞かせください。"]
         no = ["完了しました。", "テストは 10 件通りました。", "> どうしますか？\nと書いてありました。", "```\na ? b\nok?\n```\n以上です。",
-              "a?b の形式を直した。", ""]
+              "a?b の形式を直した。", "", "設定の値を教えてもらった。", "ご確認いただいた内容で直しました。", "利用者に判断を任せる設計にした。"]
         for text in yes:
             self.assertTrue(N.has_question(text), text)
         for text in no:

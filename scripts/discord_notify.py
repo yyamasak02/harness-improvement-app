@@ -4,18 +4,21 @@
   discord_notify.py send [--input <JSON ファイル>] [--dry-run]   … 書式に沿った通知を送る（既定は標準入力の JSON）
   discord_notify.py hook                                         … Claude Code のフックから呼ぶ（入力は標準入力の JSON）
 
-JSON の項目: kind（判断が必要 / 完了 / 停止 / 報告）・what（何が起きたか）・ask（してほしいこと）・
+JSON の項目: kind（判断が必要 / 承認のお願い / 停止 / 進捗 / 完了 / 報告）・summary（大見出しに出す 1 行の要約）・
+what（何が起きたか。進捗では終わったこと）・changes（これから変わること）・next（次の予定）・ask（してほしいこと）・
 options（選択肢のリスト）・recommend（推奨と理由）・if_ignored（放置した場合）・link（GitHub の URL）・
 issue（issue の番号。整数）・title（issue の要約）。
+1 行目は「# 【種類】要約」の大見出し、各項目は「##」の見出しにする。
 1 つの issue の通知は 1 つのスレッドに送る。スレッド名は「#番号 要約」で、作るときの title を使う。
 PR の通知は、対応する issue の番号で送る。issue を省いた通知とフックの通知は、共通のスレッドに送る。
 設定は環境変数から読む。DISCORD_WEBHOOK_URL が環境変数に無ければ、メインの作業ツリー直下の .env も読む。
   DISCORD_WEBHOOK_URL      フォーラムチャンネルの Webhook の URL（必須）
   DISCORD_MENTION_USER_ID  通知のたびにメンションするユーザーの ID（任意）
 URL は引数で受け取らず、出力にも例外にも含めない。
-send は成功すると通知 ID を表示する。質問の本文にその ID を書くと、フックは通知済みと判断する。
+send は「判断が必要」「承認のお願い」「停止」を送ると通知 ID を表示する。
+質問の本文にその ID を書くと、フックは通知済みと判断する（送ってから 24 時間以内に限る）。
 記録はメインの作業ツリーの .git/harness-notify/ に置き、本文と URL は記録しない。
-  records/  通知 ID・送信済みの印・送信の失敗（24 時間を過ぎたものは消す）
+  records/  通知 ID・送信済みの印・フックの送信中の記録と失敗（24 時間を過ぎたものは消す）
   threads/  issue とスレッド ID の対応（自動では消さない）
 終了コード: 0=送信した（フックでは送信の失敗も 0 とし、失敗を会話に表示する） 1=送らなかった・送れなかった 2=使い方の誤り
 """
@@ -46,11 +49,13 @@ FORBIDDEN = [
     (re.compile(r"^(?:diff --git |@@ |\+\+\+ |--- )", re.M), "差分"),
     (re.compile(r"https?://", re.I), "link 以外の URL"),
     (re.compile(r"privacy-allow:"), "検査を除外する印"),
+    (re.compile(r"^(?:[ \t]|[-*+>]|\d+[.)])*#{1,6}\s", re.M), "見出し"),
 ]
 USER_AGENT = "DiscordBot (https://example.com, 1.0)"
 CONTENT_MAX = 2000
 MENTION_MAX = 32
 THREAD_NAME_MAX = 100
+SUMMARY_MAX = 80
 FIELD_MAX = 400
 FIELD_LINES_MAX = 5
 OPTIONS_MAX = 5
@@ -72,59 +77,72 @@ ERROR_REASONS = {
 }
 RECORD_KEEP_SECONDS = 24 * 60 * 60
 SAME_PROMPT_SECONDS = 120
+CLAIM_SECONDS = {"permission": SAME_PROMPT_SECONDS, "question": RECORD_KEEP_SECONDS}
+OVERLAP_SECONDS = 5
+SENDING_MAX_SECONDS = 90
+UNEXPECTED = "想定外のエラーで送れなかった。.env の権限と文字コード（UTF-8）を確認する"
+INTERRUPTED = "送信が終わったことを確認できない（制限時間で止められた可能性がある）"
 NOTICE_ID = re.compile(r"N-[0-9a-f]{8}")
 QUOTED_BLOCK = re.compile(r"```.*?(?:```|\Z)|^[ \t]*>[^\n]*$", re.M | re.S)
-QUESTION = re.compile(r"？|\?(?=[\s*_()（）」』]|$)|(?:ますか|ですか|ませんか|でしょうか)(?=[。\s*_()（）」』]|$)|"
+QUESTION = re.compile(r"？|\?(?=[\s*_()（）」』]|$)|(?:ますか|ですか|ませんか|ましょうか|でしょうか)(?=[。\s*_()（）」』]|$)|"
                       r"(?:選んで|決めて|教えて|知らせて|確認して|判断して|承認して|許可して|指示して|回答して|返信して)(?:ください|下さい)|"
+                      r"(?:選んで|決めて|教えて|知らせて)(?=[。\s*_()（）」』]|$)|"
+                      r"ご(?:確認|判断|承認|許可|回答|返信|指示|選択|検討|連絡)(?:ください|下さい)|"
+                      r"お(?:選び|決め|知らせ|答え|聞かせ)(?:ください|下さい)|"
                       r"(?:確認|判断|承認|回答|返信|指示|選択)を?お願い", re.M)
+NO_QUESTION = re.compile(r"^[ \t]*【質問なし】[ \t]*$", re.M)
 SUPPRESS_EMBEDS = 1 << 2
 
-TEXT_FIELDS = {"what": "何が起きたか", "ask": "してほしいこと", "recommend": "推奨", "if_ignored": "放置した場合"}
+TEXT_FIELDS = {"what": "何が起きたか", "changes": "これから変わること", "next": "次の予定", "ask": "してほしいこと",
+               "recommend": "推奨", "if_ignored": "放置した場合"}
 REQUIRED = {
-    "判断が必要": ("what", "ask", "options", "recommend", "if_ignored", "link"),
-    "停止": ("what", "ask", "if_ignored", "link"),
-    "完了": ("what", "link"),
-    "報告": ("what", "link"),
+    "判断が必要": ("summary", "what", "ask", "options", "recommend", "if_ignored", "link"),
+    "承認のお願い": ("summary", "what", "ask", "options", "recommend", "if_ignored", "link"),
+    "停止": ("summary", "what", "ask", "if_ignored", "link"),
+    "進捗": ("summary", "what", "changes", "next", "link"),
+    "完了": ("summary", "what", "link"),
+    "報告": ("summary", "what", "link"),
 }
+REPLY_KINDS = ("判断が必要", "承認のお願い", "停止")
 
 _CHOOSE = {"options": ["許可する", "拒否する"],
            "recommend": "この通知には操作の内容を載せていない。画面で目的と影響を読み、理由が分からなければ拒否する"}
 _ANSWER = {"options": ["回答する", "取り消す"],
            "recommend": "この通知には質問の内容を載せていない。画面で内容を読んでから決める"}
-_PERMISSION = dict(_CHOOSE, kind="判断が必要", what="Claude Code が操作の承認を待っている",
+_PERMISSION = dict(_CHOOSE, kind="承認のお願い", summary="Claude Code が操作の承認を待っている",
                    ask="Claude Code の確認画面で、許可か拒否を選ぶ", if_ignored="承認を待つ作業は止まったままになる")
-_FILE_CHANGE = dict(_PERMISSION, what="Claude Code がファイルの変更の承認を待っている（権限や検査に関わる境界ファイルの場合がある）",
+_FILE_CHANGE = dict(_PERMISSION, summary="Claude Code がファイルの変更の承認を待っている（権限や検査に関わる境界ファイルの場合がある）",
                     recommend="画面の「実行内容」「影響」「第一承認者の評価」を読み、目的と合わなければ拒否する")
 PERMISSION_NOTICES = {
-    "Bash": dict(_PERMISSION, what="Claude Code がコマンドの実行の承認を待っている"),
+    "Bash": dict(_PERMISSION, summary="Claude Code がコマンドの実行の承認を待っている"),
     "Edit": _FILE_CHANGE, "Write": _FILE_CHANGE, "MultiEdit": _FILE_CHANGE, "NotebookEdit": _FILE_CHANGE,
-    "WebFetch": dict(_PERMISSION, what="Claude Code が Web ページの読み取りの承認を待っている"),
-    "ExitPlanMode": dict(_PERMISSION, what="Claude Code が作業計画の承認を待っている",
+    "WebFetch": dict(_PERMISSION, summary="Claude Code が Web ページの読み取りの承認を待っている"),
+    "ExitPlanMode": dict(_PERMISSION, summary="Claude Code が作業計画の承認を待っている",
                          recommend="画面で計画を読み、範囲と手順に問題が無ければ許可する"),
 }
-QUESTION_NOTICE = dict(_ANSWER, kind="判断が必要", what="Claude Code が質問への回答を待っている",
+QUESTION_NOTICE = dict(_ANSWER, kind="判断が必要", summary="Claude Code が質問への回答を待っている",
                        ask="Claude Code の画面で質問を読み、回答する", if_ignored="回答があるまで作業は進まない")
 NOTIFICATION_NOTICES = {
     "permission_prompt": _PERMISSION,
-    "agent_needs_input": dict(_ANSWER, kind="判断が必要", what="バックグラウンドの作業が入力を待っている",
+    "agent_needs_input": dict(_ANSWER, kind="判断が必要", summary="バックグラウンドの作業が入力を待っている",
                               ask="Claude Code の画面で、待っている作業を開いて回答する", if_ignored="その作業は止まったままになる"),
-    "elicitation_dialog": dict(_ANSWER, kind="判断が必要", what="外部ツール（MCP）が入力を求めている",
+    "elicitation_dialog": dict(_ANSWER, kind="判断が必要", summary="外部ツール（MCP）が入力を求めている",
                                ask="Claude Code の画面で、求められた内容を確認して回答する", if_ignored="その操作は止まったままになる"),
-    "elicitation_url_dialog": dict(_ANSWER, kind="判断が必要", what="外部ツール（MCP）がブラウザーで URL を開くよう求めている",
+    "elicitation_url_dialog": dict(_ANSWER, kind="判断が必要", summary="外部ツール（MCP）がブラウザーで URL を開くよう求めている",
                                    ask="Claude Code の画面で、開く先を確認して決める", if_ignored="その操作は止まったままになる"),
-    "idle_prompt": {"kind": "停止", "what": "Claude Code が応答を終え、次の入力を待っている",
+    "idle_prompt": {"kind": "停止", "summary": "Claude Code が応答を終え、次の入力を待っている",
                     "ask": "Claude Code の画面で、結果か質問を確認する", "if_ignored": "次の指示があるまで作業は進まない"},
-    "agent_completed": {"kind": "完了", "what": "バックグラウンドの作業が終わった（成功か失敗かは、この通知では分からない）",
+    "agent_completed": {"kind": "完了", "summary": "バックグラウンドの作業が終わった（成功か失敗かは、この通知では分からない）",
                         "ask": "Claude Code の画面で結果を確認する"},
-    "quota_auto_resume_stale": {"kind": "停止", "what": "利用上限は解除されたが、作業は再開していない",
+    "quota_auto_resume_stale": {"kind": "停止", "summary": "利用上限は解除されたが、作業は再開していない",
                                 "ask": "Claude Code の画面で Enter を押して再開する", "if_ignored": "作業は止まったままになる"},
-    "quota_auto_resume_disabled": {"kind": "停止", "what": "利用上限の解除を待つ処理が終わり、作業は再開していない",
+    "quota_auto_resume_disabled": {"kind": "停止", "summary": "利用上限の解除を待つ処理が終わり、作業は再開していない",
                                    "ask": "Claude Code の画面で状態を確認し、再開を指示する", "if_ignored": "作業は止まったままになる"},
 }
 SEND_FIRST = ("【通知の無い質問】応答にユーザーへの質問・依頼がありますが、Discord への通知を確認できません。"
-              "`python3 -I scripts/discord_notify.py send --input <JSON ファイル>` で「判断が必要」の通知を送り、"
+              "`python3 -I scripts/discord_notify.py send --input <JSON ファイル>` で「判断が必要」か「承認のお願い」の通知を送り、"
               "表示された通知 ID（N-…）を添えて質問をもう一度書いてください。送信に失敗したら、失敗したことを本文に書いてください。"
-              "質問ではない場合は、その旨だけを書いて終えてください。")
+              "ユーザーへの質問・依頼が無い場合は、「【質問なし】」とだけ書いた 1 行を入れて終えてください。")
 
 
 class NotifyError(Exception):
@@ -136,7 +154,7 @@ class ThreadGone(NotifyError):
 
 
 class Records:
-    """通知 ID・送信済みの印・失敗の記録。1 件を 1 ファイルにし、同時に動くフックどうしの競合を避ける。"""
+    """通知 ID・印・送信中の記録・失敗の記録。1 件を 1 ファイルにし、同時に動くフックどうしの競合を避ける。"""
 
     def __init__(self, root, clock=time.time):
         self.dir = os.path.join(root, ".git", "harness-notify", "records")
@@ -179,12 +197,60 @@ class Records:
         return notice_id
 
     def use_id(self, text):
-        """本文に未使用の通知 ID があれば、使用済みにして True を返す。"""
-        return any([self._remove("id-" + i) for i in set(NOTICE_ID.findall(text))])
+        """本文に期限内の未使用の通知 ID があれば、使用済みにして True を返す。"""
+        names = ["id-" + i for i in set(NOTICE_ID.findall(text))]
+        return any([self._age(n) <= RECORD_KEEP_SECONDS and self._remove(n) for n in names])
+
+    @contextlib.contextmanager
+    def _lock(self):
+        os.makedirs(self.dir, mode=0o700, exist_ok=True)
+        with open(os.open(self.dir + ".lock", os.O_WRONLY | os.O_CREAT, 0o600), "w") as fh:
+            fcntl.flock(fh, fcntl.LOCK_EX)
+            yield
+
+    def _owner(self, name):
+        try:
+            with open(os.path.join(self.dir, name), encoding="utf-8") as fh:
+                return fh.read()
+        except FileNotFoundError:
+            return ""
+
+    def claim(self, kind, session, first=False):
+        """同じ対象の通知を 1 つのフックだけが送るように、送る前に印を付ける。
+
+        Args:
+            kind: 印の種類（permission / question）。
+            session: セッションの ID。
+            first: 確認画面や質問が出た時点のフックなら True。後から届く Notification なら False。
+                True の場合、残っている印は前の対象のものとみなして付け直す。
+                ただし、Notification が OVERLAP_SECONDS 以内に付けた印は、同じ対象のものとみなす。
+
+        Returns:
+            release に渡す文字列。別のフックが同じ対象を扱っていれば None。
+        """
+        name = "%s-%s" % (kind, _digest(session))
+        with self._lock():
+            age = self._age(name)
+            if first and self._owner(name).startswith("late-") and age <= OVERLAP_SECONDS:
+                self._remove(name)
+                return None
+            if not first and age <= CLAIM_SECONDS[kind]:
+                return None
+            token = ("first-" if first else "late-") + secrets.token_hex(4)
+            self._write(name, token)
+            return token
+
+    def release(self, kind, session, token):
+        """送信に失敗したときに、claim で付けた印を消す。別のフックが付け直した印は消さない。"""
+        name = "%s-%s" % (kind, _digest(session))
+        with self._lock():
+            if self._owner(name) == token:
+                self._remove(name)
 
     def mark(self, kind, session):
-        """セッションに印（permission / question / unsent）を付ける。"""
-        self._write("%s-%s" % (kind, _digest(session)))
+        """セッションに印（permission / question / ask / unsent）を付ける。"""
+        with self._lock():
+            self._write("%s-%s" % (kind, _digest(session)))
 
     def marked(self, kind, session, seconds=RECORD_KEEP_SECONDS):
         """指定の秒数以内に印が付いていれば True を返す。"""
@@ -194,14 +260,34 @@ class Records:
         """印を消し、消した場合に True を返す。"""
         return self._remove("%s-%s" % (kind, _digest(session)))
 
-    def add_failure(self, reason):
-        """送信の失敗を記録する。理由は固定の文だけを渡す。"""
-        self._write("fail-%d-%s" % (time.time_ns(), secrets.token_hex(2)), reason)
+    def _add(self, kind, session, text=""):
+        name = "%s-%s-%d-%s" % (kind, _digest(session), time.time_ns(), secrets.token_hex(2))
+        self._write(name, text)
+        return name
 
-    def take_failures(self):
-        """記録した失敗の理由を返し、記録を消す。"""
+    def start_sending(self, session):
+        """送信中の記録を置き、finish_sending に渡す名前を返す。"""
+        return self._add("sending", session)
+
+    def finish_sending(self, name):
+        """送信中の記録を消す。"""
+        self._remove(name)
+
+    def add_failure(self, session, reason):
+        """送信の失敗をセッションごとに記録する。理由は固定の文だけを渡す。"""
+        self._add("fail", session, reason)
+
+    def take_failures(self, session):
+        """このセッションの失敗の理由を返し、記録を消す。途中で止まった送信も失敗に含める。
+
+        送信中の記録は、SENDING_MAX_SECONDS を過ぎたものだけを途中で止まったと判断する。
+        この秒数は、settings.json のフックの制限時間（60 秒）より長くする。
+        """
         reasons = []
-        for name in self._names("fail-"):
+        for name in self._names("sending-%s-" % _digest(session)):
+            if self._age(name) > SENDING_MAX_SECONDS and self._remove(name):
+                reasons.append(INTERRUPTED)
+        for name in self._names("fail-%s-" % _digest(session)):
             try:
                 with open(os.path.join(self.dir, name), encoding="utf-8") as fh:
                     reasons.append(fh.read())
@@ -259,7 +345,7 @@ def _digest(session):
 def _text(value, label):
     if not isinstance(value, str) or not value.strip():
         raise NotifyError("%s は空でない文字列にする" % label)
-    value = value.strip()
+    value = "\n".join(value.strip().splitlines())
     if len(value) > FIELD_MAX or len(value.splitlines()) > FIELD_LINES_MAX:
         raise NotifyError("%s は %d 文字・%d 行以内に要約する" % (label, FIELD_MAX, FIELD_LINES_MAX))
     for rx, name in FORBIDDEN:
@@ -283,7 +369,7 @@ def render(notice, required=None):
     """
     if not isinstance(notice, dict):
         raise NotifyError("入力は JSON のオブジェクトにする")
-    if set(notice) - set(TEXT_FIELDS) - {"kind", "options", "link", "issue", "title"}:
+    if set(notice) - set(TEXT_FIELDS) - {"kind", "summary", "options", "link", "issue", "title"}:
         raise NotifyError("入力に使えない項目がある")
     kind = notice.get("kind")
     if not isinstance(kind, str) or kind not in REQUIRED:
@@ -292,22 +378,29 @@ def render(notice, required=None):
     if missing:
         raise NotifyError("%s の通知に必要な項目がない: %s" % (kind, "・".join(missing)))
 
-    rows = ["**【%s】**" % kind, "**何が起きたか**: " + _text(notice.get("what"), TEXT_FIELDS["what"])]
-    rows.append("**してほしいこと**: " + (_text(notice["ask"], TEXT_FIELDS["ask"]) if notice.get("ask") else "なし"))
+    summary = _text(notice.get("summary"), "summary")
+    if "\n" in summary or len(summary) > SUMMARY_MAX:
+        raise NotifyError("summary は %d 文字以内の 1 行にする" % SUMMARY_MAX)
     options = notice.get("options")
-    if options:
-        if not isinstance(options, list) or not 2 <= len(options) <= OPTIONS_MAX:
-            raise NotifyError("options は 2〜%d 件のリストにする" % OPTIONS_MAX)
-        rows.append("**選択肢**:")
-        rows += ["%d. %s" % (i, _text(o, "選択肢")) for i, o in enumerate(options, 1)]
-    for key in ("recommend", "if_ignored"):
+    if options and (not isinstance(options, list) or not 2 <= len(options) <= OPTIONS_MAX):
+        raise NotifyError("options は 2〜%d 件のリストにする" % OPTIONS_MAX)
+
+    rows = ["# 【%s】%s" % (kind, summary)]
+    for key, label in TEXT_FIELDS.items():
+        if key == "what" and kind == "進捗":
+            label = "終わったこと"
         if notice.get(key):
-            rows.append("**%s**: %s" % (TEXT_FIELDS[key], _text(notice[key], TEXT_FIELDS[key])))
+            rows += ["## " + label, _text(notice[key], label)]
+        elif key == "ask":
+            rows += ["## " + label, "なし"]
+        if key == "ask" and options:
+            rows.append("## 選択肢")
+            rows += ["%d. %s" % (i, _text(o, "選択肢")) for i, o in enumerate(options, 1)]
     link = notice.get("link")
     if link:
         if not isinstance(link, str) or not GITHUB_LINK.fullmatch(link):
             raise NotifyError("link は https://github.com/ の issue・PR などの URL にする")
-        rows.append("**見る場所**: " + link)
+        rows += ["## 見る場所", link]
     content = "\n".join(rows)
     if len(content.encode("utf-16-le")) // 2 > CONTENT_MAX - MENTION_MAX:
         raise NotifyError("本文が %d 文字を超える。要約を短くする" % (CONTENT_MAX - MENTION_MAX))
@@ -508,7 +601,7 @@ def publish(start, content, key, name, post=https_post, sleep=time.sleep, wait_m
     threads = Threads(main_worktree(start))
     payload = {"content": content, "allowed_mentions": {"parse": []}, "flags": SUPPRESS_EMBEDS}
     if mention:
-        payload.update(content="<@%s>\n%s" % (mention, content), allowed_mentions={"users": [mention]})
+        payload.update(content="%s\n<@%s>" % (content, mention), allowed_mentions={"users": [mention]})
 
     def reply(thread_id):
         try:
@@ -543,6 +636,11 @@ def has_question(text):
     return bool(QUESTION.search(QUOTED_BLOCK.sub("", text)))
 
 
+def says_no_question(text):
+    """応答に「【質問なし】」だけの行があれば True を返す。引用とコードブロックは除く。"""
+    return bool(NO_QUESTION.search(QUOTED_BLOCK.sub("", text)))
+
+
 def _message(event, key):
     value = event.get(key)
     return value if isinstance(value, str) else ""
@@ -560,18 +658,32 @@ class Hook:
         self.session = event.get("session_id", "")
         self.records = Records(main_worktree(start), clock)
 
-    def notify(self, notice, mark=None):
-        """固定の通知を送る。失敗は記録し、理由を返す。成功なら None を返す。"""
+    def notify(self, notice, kind=None, first=False):
+        """固定の通知を送る。失敗は記録し、理由を返す。送った・送る必要が無い場合は None を返す。
+
+        Args:
+            notice: 通知の項目の dict。
+            kind: 重複を防ぐ印の種類。省略すると必ず送る。
+            first: Records.claim に渡す値。
+        """
+        token = self.records.claim(kind, self.session, first) if kind else None
+        if kind and token is None:
+            return None
+        sending, reason = self.records.start_sending(self.session), None
         try:
-            content = render(notice, required=("what", "ask"))
+            content = render(notice, required=("summary", "ask"))
             check_privacy(content)
             publish(self.start, content, *COMMON_THREAD, self.post, self.sleep, HOOK_WAIT_MAX, self.environ)
         except NotifyError as e:
-            self.records.add_failure(str(e))
-            return str(e)
-        if mark:
-            self.records.mark(mark, self.session)
-        return None
+            reason = str(e)
+        except Exception:
+            reason = UNEXPECTED
+        if reason:
+            self.records.add_failure(self.session, reason)
+            if kind:
+                self.records.release(kind, self.session, token)
+        self.records.finish_sending(sending)
+        return reason
 
     def run(self):
         """イベントを処理し、Claude Code に返す JSON の dict か None を返す。"""
@@ -586,11 +698,9 @@ class Hook:
         notice = NOTIFICATION_NOTICES.get(kind)
         if notice is None:
             return None
-        if kind == "permission_prompt" and self.records.marked("permission", self.session, SAME_PROMPT_SECONDS):
+        if kind == "idle_prompt" and self.records.marked("ask", self.session, SAME_PROMPT_SECONDS):
             return None
-        if kind == "idle_prompt" and self.records.marked("question", self.session):
-            return None
-        self.notify(notice)
+        self.notify(notice, {"permission_prompt": "permission", "idle_prompt": "question"}.get(kind))
         return None
 
     def on_permission(self):
@@ -598,37 +708,49 @@ class Hook:
         tool = _message(self.event, "tool_name")
         if tool == "AskUserQuestion":
             return None
-        return _warn([self.notify(PERMISSION_NOTICES.get(tool, _PERMISSION), "permission")])
+        return _warn([self.notify(PERMISSION_NOTICES.get(tool, _PERMISSION), "permission", first=True)])
 
     def on_ask(self):
-        """PreToolUse（AskUserQuestion）: 質問に通知 ID が無ければ固定文を送る。質問は止めない。"""
+        """PreToolUse（AskUserQuestion）: 質問に通知 ID が無ければ固定文を送る。質問は止めない。
+
+        同じ質問の入力待ちを送らないように ask の印を付ける。印は、応答の終了・次の入力・送信の失敗で消す。
+        """
         if _message(self.event, "tool_name") != "AskUserQuestion":
             return None
+        self.records.mark("ask", self.session)
         if self.records.use_id(json.dumps(self.event.get("tool_input"), ensure_ascii=False)):
             self.records.mark("permission", self.session)
             return None
-        return _warn([self.notify(QUESTION_NOTICE, "permission")])
+        reason = self.notify(QUESTION_NOTICE, "permission", first=True)
+        if reason:
+            self.records.clear("ask", self.session)
+        return _warn([reason])
 
     def on_stop(self):
-        """Stop: 通知の無い質問を見つけたら 1 回だけ送信を促し、それでも無ければ固定文を送る。"""
+        """Stop: 通知の無い質問を見つけたら 1 回だけ送信を促す。
+
+        次の応答に通知 ID も「【質問なし】」の行も無ければ、質問が残っているとみなして固定文を送る。
+        """
         text = _message(self.event, "last_assistant_message")
         notified = self.records.use_id(text)
         unsent = self.records.clear("unsent", self.session)
-        self.records.clear("question", self.session)
+        self.records.clear("ask", self.session)
         if notified:
             self.records.mark("question", self.session)
-        elif unsent:
-            self.notify(QUESTION_NOTICE, "question")
-        elif has_question(text):
-            self.records.mark("unsent", self.session)
-            return {"decision": "block", "reason": SEND_FIRST}
-        return _warn(self.records.take_failures())
+        elif unsent and not says_no_question(text):
+            self.notify(QUESTION_NOTICE, "question", first=True)
+        else:
+            self.records.clear("question", self.session)
+            if not unsent and has_question(text):
+                self.records.mark("unsent", self.session)
+                return {"decision": "block", "reason": SEND_FIRST}
+        return _warn(self.records.take_failures(self.session))
 
     def on_prompt(self):
         """UserPromptSubmit: 印を消し、まだ伝えていない送信の失敗をユーザーと Claude に伝える。"""
-        self.records.clear("question", self.session)
-        self.records.clear("unsent", self.session)
-        out = _warn(self.records.take_failures())
+        for kind in ("question", "ask", "unsent"):
+            self.records.clear(kind, self.session)
+        out = _warn(self.records.take_failures(self.session))
         if out:
             out["hookSpecificOutput"] = {"hookEventName": "UserPromptSubmit",
                                          "additionalContext": out["systemMessage"] + " このことをユーザーに伝えてください。"}
@@ -641,7 +763,7 @@ def _warn(reasons):
 
 
 def run_send(raw, start, dry_run=False, post=https_post, sleep=time.sleep, environ=None):
-    """JSON の通知を検査して送り、通知 ID を返す。
+    """JSON の通知を検査して送り、返事が要る種類（REPLY_KINDS）では通知 ID を返す。ほかの種類では None を返す。
 
     Args:
         raw: 入力の JSON。
@@ -666,7 +788,7 @@ def run_send(raw, start, dry_run=False, post=https_post, sleep=time.sleep, envir
     if dry_run:
         return None
     publish(start, content, key, name, post, sleep, environ=environ)
-    return Records(main_worktree(start)).new_id()
+    return Records(main_worktree(start)).new_id() if notice["kind"] in REPLY_KINDS else None
 
 
 def parse_args(argv):
@@ -712,7 +834,10 @@ def main(argv, stdin=None):
     except Exception as e:
         print("NG: 処理に失敗したため送信しない（%s）" % type(e).__name__, file=sys.stderr)
         return 1
-    print("検査 OK（送信していない）" if dry_run else "Discord に送信した。通知 ID: %s（質問の本文に書く）" % notice_id)
+    if dry_run:
+        print("検査 OK（送信していない）")
+    else:
+        print("Discord に送信した。" + ("通知 ID: %s（質問の本文に書く）" % notice_id if notice_id else ""))
     return 0
 
 
